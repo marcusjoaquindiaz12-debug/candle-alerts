@@ -1,6 +1,6 @@
 # Status message and alert reactions: design
 
-Status: approved by the owner on 2026-12-23. Nothing is built yet.
+Status: approved by the owner on 2026-12-23. Built on branch `status-and-reactions`.
 
 ## Why
 

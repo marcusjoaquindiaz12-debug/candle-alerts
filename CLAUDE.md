@@ -14,11 +14,13 @@ This repo is public. Never commit names, account details, results tied to a pers
 | `bot.py` | Main loop, settings per market (`MARKETS`, `PAUSED`, `RULES`, `DAILY_ON`), messages, Discord. |
 | `chart.py` | Draws the alert image. |
 | `score.py` | Records each alert's result and builds the weekly scorecard. |
+| `taps.py` | Turns reactions on alerts into took, skipped or missed, and the reason. |
+| `status.py` | Text of the one status message. |
 | `restart.py` | How many seconds to wait before the next run starts. |
 | `.github/workflows/signals.yml` | Runs the bot and starts the next run. |
 | `tests/` | See "Tests". |
 
-`state/` (sent alerts, scorecard, open previews, daily buys) is not in git. It lives in the GitHub Actions cache, which is lost if nothing runs for 7 days.
+`state/` (sent alerts, scorecard with taps, open previews, daily buys, status message) is not in git. It lives in the GitHub Actions cache, which is lost if nothing runs for 7 days.
 
 ## Current rules
 
@@ -38,6 +40,10 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 
 **Scorecard.** Posted after Friday 14:40, before spread.
 
+**Taps.** The owner reacts to an alert: ✅ took it, ❌ skipped it, ⏰ missed it. After ❌ an optional reason: 📰 news, 📉 market looked wrong, 🤏 bad stop or target. No tap, or two different main taps, is no answer. A tap counts only if the bot saw it before the trade ended (`taps.lock`), so do not loosen that rule. Taps are read after each candle check, only for open alerts. Skip reasons are ideas to test on old candles, not proof.
+
+**Status message.** One silent message, edited after a candle check when its text changes. It shows open setups, the last 5 alerts, results against the backtest, and results by tap. If it is deleted, the bot posts a new one, which the owner has to pin again. Taps and status run after the alerts, with one short try each, so a Discord problem cannot hold up an alert.
+
 ## How it runs
 
 - One run loops for up to 5.6 hours, checking just after every 5-minute close. Its `next` job then starts the next run. At night and on weekends that job only waits.
@@ -48,7 +54,7 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 
 ## Tests
 
-Needs Python 3.11 or newer (GitHub uses 3.13). Mac or Linux; the time formats (`%-I`) do not work on Windows, so use WSL there.
+Needs Python 3.11 or newer (GitHub uses 3.13). On Windows use `.venv\Scripts\python` below, install `tzdata` too, and set `PYTHONUTF8=1` for `bot.py`. Format times with `chart.fmt` or `chart.ph`: a plain `%-I` fails on Windows.
 
 ```
 python3 -m venv .venv && source .venv/bin/activate
@@ -57,7 +63,9 @@ python -m pytest -q tests
 python bot.py --test
 ```
 
-The last command uses live prices. Without `DISCORD_WEBHOOK` set it prints the alerts and saves the charts in `out/`, so nothing is sent. Keep the variable unset on this computer.
+`python bot.py --test-reactions` checks that the bot can read a tap. It needs the webhook, so run it on GitHub with both `test` and `reactions` ticked, and ask the owner first.
+
+`python bot.py --test` uses live prices. Without `DISCORD_WEBHOOK` set it prints the alerts and saves the charts in `out/`, so nothing is sent. Keep the variable unset on this computer.
 
 **Reproduce the tested trades.** Do this after any change to `engine.py`, `daily.py` or `RULES`. First get the 2016 to Nov 2026 candles:
 
