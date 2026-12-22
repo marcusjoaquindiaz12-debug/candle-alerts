@@ -9,6 +9,9 @@ on:
         description: Send test alerts of old setups
         type: boolean
         default: true
+      hours:
+        description: Hours before this run hands over to the next
+        default: '5.6'
 permissions:
   contents: read
 concurrency:
@@ -24,8 +27,25 @@ jobs:
       - run: pip install -q -r requirements.txt
       - uses: actions/cache/restore@v4
         with: {path: state, key: 'sent-${{ github.run_id }}', restore-keys: sent-}
-      - run: python bot.py ${{ inputs.test && '--test' || '' }}
-        env: {DISCORD_WEBHOOK: '${{ secrets.DISCORD_WEBHOOK }}'}
+      - run: python bot.py --hours "$HOURS" ${{ inputs.test && '--test' || '' }}
+        env: {DISCORD_WEBHOOK: '${{ secrets.DISCORD_WEBHOOK }}', HOURS: "${{ inputs.hours || '5.6' }}"}
       - uses: actions/cache/save@v4
         if: always() && !inputs.test
         with: {path: state, key: 'sent-${{ github.run_id }}-${{ github.run_attempt }}'}
+  next:
+    # Each run starts the next one. To stop the bot: disable this workflow, or cancel the live run.
+    needs: run
+    if: ${{ !cancelled() && !inputs.test }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions: {contents: read, actions: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13', cache: pip}
+      - run: pip install -q -r requirements.txt
+      - if: needs.run.result != 'success'
+        run: sleep 300 # do not hammer when something is broken
+      - run: sleep "$(python restart.py)"
+      - run: for n in 1 2 3 4 5 6; do gh workflow run signals.yml --ref main -f test=false && exit 0; sleep 60; done; exit 1
+        env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}'}
