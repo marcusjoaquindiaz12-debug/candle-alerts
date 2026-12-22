@@ -10,7 +10,7 @@ Webhook: environment variable DISCORD_WEBHOOK. Without it, messages are printed 
 """
 import argparse,json,os,time,traceback,urllib.request,uuid
 from datetime import datetime,timedelta
-import daily,engine,feeds,score,taps
+import daily,engine,feeds,score,status,taps
 from chart import draw,draw_daily,ph
 MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
@@ -24,13 +24,14 @@ NOTE={'US30':'Price feed is about 10 minutes behind, so check your chart first.'
 TAG={'NAS100':'TESTED','GOLD':'TESTED','US30':'UNTESTED, DELAYED FEED'} # preview title
 STATE='state/sent.json'
 PREVIEWS='state/preview.json' # the preview messages now in Discord
+STATUS='state/status.json' # the status message and its text
 DAILY='state/daily.json' # daily buys already sent
 DAILY_ON=('NAS100',) # tested on NAS100 only
 EVENING=(18*60+2,19*60+30) # NY minutes, Sunday to Thursday: the new session has just opened
 LATE=8*3600 # a daily buy found later than this is skipped; entering up to 8 hours late tested about the same
 STOP_AT=14*60+40 # NY minutes: last order is 12:00 and expires after 30 bars
 
-def post(text,png=None,edit=None,silent=False):
+def post(text,png=None,edit=None,silent=False,tries=4,timeout=30):
     """Send a message, or replace message `edit`. Returns the message id, or None if a normal alert was sent but its id could not be read."""
     url=os.environ.get('DISCORD_WEBHOOK','').strip()
     if not url:
@@ -44,7 +45,7 @@ def post(text,png=None,edit=None,silent=False):
     pay=json.dumps(pay)
     body=f'--{b}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n{pay}\r\n'.encode()
     if png:body+=f'--{b}\r\nContent-Disposition: form-data; name="files[0]"; filename="chart.png"\r\nContent-Type: image/png\r\n\r\n'.encode()+png+b'\r\n'
-    r=discord('PATCH' if edit else 'POST',f'{url}/messages/{edit}' if edit else url+'?wait=true',body+f'--{b}--\r\n'.encode(),{'Content-Type':f'multipart/form-data; boundary={b}'})
+    r=discord('PATCH' if edit else 'POST',f'{url}/messages/{edit}' if edit else url+'?wait=true',body+f'--{b}--\r\n'.encode(),{'Content-Type':f'multipart/form-data; boundary={b}'},tries=tries,timeout=timeout)
     try:return json.loads(r)['id']
     except (ValueError,KeyError,TypeError):
         if silent:raise
@@ -211,6 +212,19 @@ def taps_step(log,get=reactions,now=None):
             except Gone:a['mid']=None # he deleted the alert
     except Exception as x:print('Taps not read:',type(x).__name__,flush=True) # the log is public: no details
 
+def status_step(log,sent,send=post,now=None):
+    """Keep one silent status message up to date. Extra: any problem waits for the next candle."""
+    now=now or int(time.time()*1000);old=load_state(STATUS)
+    try:
+        body=status.text(log,sent,PAUSED,now)
+        if body==old.get('body'):return
+        put=lambda edit:send(f'{body}\nUpdated {ph(now)} PH',edit=edit,silent=True,tries=1,timeout=10)
+        try:mid=put(old.get('id'))
+        except Gone:mid=put(None) # deleted by hand, or lost: post a new one
+        os.makedirs('state',exist_ok=True)
+        with open(STATUS,'w') as f:json.dump(dict(id=mid,body=body),f)
+    except Exception as x:print('Status not updated:',type(x).__name__,flush=True) # the log is public: no details
+
 def once(sent,fails,log=None):
     for name,(feed,sym,dec) in MARKETS.items():
         if name in PAUSED:
@@ -229,7 +243,7 @@ def once(sent,fails,log=None):
                 try:post(f'**{name}: price feed is down.** No {name} signals until it is back.')
                 except Exception:traceback.print_exc()
         save_state(sent)
-    if log is not None:taps_step(log);score.save(log)
+    if log is not None:taps_step(log);score.save(log);status_step(log,sent)
 
 def scorecard(sent,fails,log,now,send=post,refresh=once):
     """Once per week, after Friday's close or whenever the bot next runs: update results, then post the total."""
@@ -267,7 +281,8 @@ def main():
         n=datetime.now(engine.Z);m=n.hour*60+n.minute
         scorecard(sent,fails,log,n)
         if not a.once and evening(n): # one short check just after the new session opens
-            if m>=18*60+5 and n.second>=5 and daily_all(log):print('Daily check done.');return
+            if m>=18*60+5 and n.second>=5 and daily_all(log):
+                taps_step(log);score.save(log);status_step(log,sent);print('Daily check done.');return
             time.sleep(20);continue
         if not a.once and (n.weekday()>4 or m>=STOP_AT or time.time()>end):print('Done for now.');return
         if a.once or m>=115:once(sent,fails,log)
