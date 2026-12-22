@@ -2,7 +2,7 @@
 
 run() returns closed trades; pass events=[] to also collect every order event for alerts,
 and previews=[] to collect, bar by bar, setups that only miss the MSS close (sweep and FVG are there).
-gate(i,d,level) can refuse an order; cap limits the target to that many R.
+gate(i,d,level) can refuse an order; cap limits the target to that many R; goal sets it at exactly that many R.
 Defaults are the settings for US30: 5M, 1H trend, NY midnight side, London 02-05 + NY 08-12 (NY time), min 1R.
 """
 from datetime import datetime
@@ -36,7 +36,7 @@ def day_gate(B,hourly,ma=20,adr=14,rng=.4):
         return d*(D[p[-1]][2]-mean)>0 and max(b[2] for b in t)-min(b[3] for b in t)>rng*avg
     return gate
 class S: pass
-def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR=1.0,dispMult=1.0,log=None,rnd=2,entry='auto',maxW=20,maxRet=30,allow=(1,-1),stopBuf=.1,events=None,gate=None,cap=None,previews=None):
+def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR=1.0,dispMult=1.0,log=None,rnd=2,entry='auto',maxW=20,maxRet=30,allow=(1,-1),stopBuf=.1,events=None,gate=None,cap=None,previews=None,goal=None):
     n=len(B);O=[b[1] for b in B];H=[b[2] for b in B];L=[b[3] for b in B];C=[b[4] for b in B];T=[]
     A=[None]*n;s=0
     for i in range(n):
@@ -91,8 +91,8 @@ def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR
         return (e,ss,t1,rr) if e>=x.far and rr>=minR-.001 and (gate is None or gate(i,d,x.lvl)) else None
     def fix(i,x,e,ss,t1,rr,mssb):
         """Final prices and drawing points for a plan."""
-        d=x.d;c=cap and rr>cap
-        return dict(entry=round(d*e,rnd),stop=round(d*ss,rnd),target=d*(e+cap*(e-ss)) if c else d*t1,rr=cap if c else rr,
+        d=x.d;c=goal or (cap if cap and rr>cap else None)
+        return dict(entry=round(d*e,rnd),stop=round(d*ss,rnd),target=d*(e+c*(e-ss)) if c else d*t1,rr=c or rr,
             pic=dict(level=x.lvl,ext=(x.eb,d*x.ext),mss=(d*x.mss,x.mssf,mssb),fvg=(d*x.near,d*x.far,x.fb)))
     for d in (1,-1):
         x=S();x.d=d;x.st=0;x.mss=x.mssb=x.near=x.far=None;St[d]=x
@@ -174,7 +174,7 @@ def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR
                         q=plan(i,x,sh,opp);x.st=0
                         if q:
                             o=fix(i,x,*q,x.mssb);x.e,x.s,x.t,x.rr,x.pic=(o[k] for k in ('entry','stop','target','rr','pic'))
-                            x.t0=d*q[2] # stays the level that cancels an unfilled order
+                            x.t0=d*q[2] # the nearest opposite level, also when the target is set in R: reaching it cancels an unfilled order
                             x.arm=i;x.st=2;x.risk=abs(x.e-x.s) or 1e-9;x.cur=x.s;x.be=False;x.got=0;x.left=1
                             emit('order',i,x)
                             if log is not None:log.append((i,d,x.e,x.s,x.t))

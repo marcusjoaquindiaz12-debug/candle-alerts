@@ -16,7 +16,7 @@ MARKETS={ # name: (feed, symbol, decimals)
  'US30':(feeds.yahoo,'YM=F',0),
  'GOLD':(feeds.hyperliquid,'xyz:GOLD',2)}
 STRICT=dict(mid=False,minR=1.0,cap=1.0)
-RULES={'NAS100':STRICT,'GOLD':STRICT} # 1H trend on, target exactly 1R; these markets also use engine.day_gate, the rest use the defaults
+RULES={'NAS100':dict(STRICT,goal=2.0),'GOLD':STRICT} # 1H trend on, target exactly 2R on NAS100 and 1R on gold; these markets also use engine.day_gate, the rest use the defaults
 HOURLY={'NAS100':feeds.hyperliquid_1h,'GOLD':feeds.hyperliquid_1h}
 NOTE={'US30':'Price feed is about 10 minutes behind, so check your chart first.'}
 TAG={'NAS100':'TESTED','GOLD':'TESTED','US30':'UNTESTED, DELAYED FEED'} # preview title
@@ -77,7 +77,7 @@ def follow_msg(name,e):
     s='BUY' if e['d']==1 else 'SELL';t=f" ({ph(e['t']+300_000)} PH)"
     text={'fill':(f'▶️ **{name} {s}: entry reached.** Leave the stop and target alone.'),
             'win':(f"✅ **{name} {s}: target hit, +{e.get('r',0):.1f}R.**"),'loss':(f'❌ **{name} {s}: stop hit, -1R.**'),
-            'cancel':(f"⚠️ **{name}: CANCEL the {s} limit.** "+('Price reached the target first.' if e.get('why')=='ran' else 'Price took too long to come back.'))}[e['kind']]
+            'cancel':(f"⚠️ **{name}: CANCEL the {s} limit.** "+('Price moved on without filling it.' if e.get('why')=='ran' else 'Price took too long to come back.'))}[e['kind']]
     return '@everyone '+text+t
 
 def scan(name,rows,dec,hourly=None,previews=None):
