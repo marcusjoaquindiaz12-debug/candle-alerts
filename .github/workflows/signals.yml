@@ -27,7 +27,7 @@ jobs:
       - run: pip install -q -r requirements.txt
       - uses: actions/cache/restore@v4
         with: {path: state, key: 'sent-${{ github.run_id }}', restore-keys: sent-}
-      - run: python bot.py --hours "$HOURS" ${{ inputs.test && '--test' || '' }}
+      - run: python bot.py --hours "$HOURS" ${{ inputs.test && '--test-preview' || '' }}
         env: {DISCORD_WEBHOOK: '${{ secrets.DISCORD_WEBHOOK }}', HOURS: "${{ inputs.hours || '5.6' }}"}
       - uses: actions/cache/save@v4
         if: always() && !inputs.test
