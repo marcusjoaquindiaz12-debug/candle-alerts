@@ -10,7 +10,7 @@ Webhook: environment variable DISCORD_WEBHOOK. Without it, messages are printed 
 """
 import argparse,json,os,time,traceback,urllib.request,uuid
 from datetime import datetime,timedelta
-import daily,engine,feeds,score
+import daily,engine,feeds,score,taps
 from chart import draw,draw_daily,ph
 MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
@@ -31,7 +31,7 @@ LATE=8*3600 # a daily buy found later than this is skipped; entering up to 8 hou
 STOP_AT=14*60+40 # NY minutes: last order is 12:00 and expires after 30 bars
 
 def post(text,png=None,edit=None,silent=False):
-    """Send a message, or replace message `edit`. Returns the message id if silent."""
+    """Send a message, or replace message `edit`. Returns the message id, or None if a normal alert was sent but its id could not be read."""
     url=os.environ.get('DISCORD_WEBHOOK','').strip()
     if not url:
         print(text)
@@ -44,8 +44,11 @@ def post(text,png=None,edit=None,silent=False):
     pay=json.dumps(pay)
     body=f'--{b}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n{pay}\r\n'.encode()
     if png:body+=f'--{b}\r\nContent-Disposition: form-data; name="files[0]"; filename="chart.png"\r\nContent-Type: image/png\r\n\r\n'.encode()+png+b'\r\n'
-    r=discord('PATCH' if edit else 'POST',f'{url}/messages/{edit}' if edit else url+('?wait=true' if silent else ''),body+f'--{b}--\r\n'.encode(),{'Content-Type':f'multipart/form-data; boundary={b}'})
-    return json.loads(r)['id'] if silent else None
+    r=discord('PATCH' if edit else 'POST',f'{url}/messages/{edit}' if edit else url+'?wait=true',body+f'--{b}--\r\n'.encode(),{'Content-Type':f'multipart/form-data; boundary={b}'})
+    try:return json.loads(r)['id']
+    except (ValueError,KeyError,TypeError):
+        if silent:raise
+        return None # the alert is out: only its taps are lost
 
 def unpost(mid):
     url=os.environ.get('DISCORD_WEBHOOK','').strip()
@@ -108,14 +111,16 @@ def check(name,rows,dec,sent,send=post,hourly=None,log=None,previews=None):
     B,ev=scan(name,rows,dec,hourly,previews);by={}
     for e in ev:by.setdefault((e['armT'],e['d']),[]).append(e)
     for (t,d),es in by.items():
-        k=f'{name}|{t}|{d}';done=sent.get(k)
+        k=f'{name}|{t}|{d}';done=sent.get(k);mid=None
         if done is None:
             if len(es)>1:continue # already filled or cancelled before we ever saw it
-            send(order_msg(name,es[0],dec),draw(B,es[0],name,dec));sent[k]=['order']
+            mid=send(order_msg(name,es[0],dec),draw(B,es[0],name,dec));sent[k]=['order']
         else:
             for e in es:
                 if e['kind'] not in done:send(follow_msg(name,e));done.append(e['kind'])
-        if log is not None:score.record(log,k,name,es)
+        if log is not None:
+            score.record(log,k,name,es)
+            if mid:log['alerts'][k]['mid']=mid
     return B
 
 def sync_previews(name,B,found,dec,live,send=post,drop=unpost):
@@ -147,14 +152,16 @@ def daily_step(name,five,hourly,dec,sent,log=None,send=post,now=None):
     ev=daily.events(D,daily.finished(D[-1][5],now),dec);by={}
     for e in ev:by.setdefault(e['armT'],[]).append(e)
     for t,es in by.items():
-        k=f'{name} daily|{t}|1';done=sent.get(k)
+        k=f'{name} daily|{t}|1';done=sent.get(k);mid=None
         if done is None:
             if len(es)>1 or now.timestamp()-t/1000>LATE:continue # over, or too late to join
-            send(daily_msg(name,es[0],dec,five[-1][4]),draw_daily(D,es[0],name,dec));sent[k]=['order']
+            mid=send(daily_msg(name,es[0],dec,five[-1][4]),draw_daily(D,es[0],name,dec));sent[k]=['order']
         else:
             for e in es:
                 if e['kind'] not in done:send(daily_msg(name,e,dec));done.append(e['kind'])
-        if log is not None:score.record(log,k,name+' daily',es)
+        if log is not None:
+            score.record(log,k,name+' daily',es)
+            if mid:log['alerts'][k]['mid']=mid
     return D[-1][5]==day or daily.closed(datetime.fromordinal(day).date())
 
 def daily_all(log=None,rows=None):
@@ -192,6 +199,18 @@ def previews_step(name,*a):
     except Exception:traceback.print_exc()
     os.makedirs('state',exist_ok=True);json.dump(live,open(PREVIEWS,'w'))
 
+def taps_step(log,get=reactions,now=None):
+    """Read the taps on alerts that are still open. Extra, and after the alerts: any problem waits for the next candle."""
+    now=now or int(time.time()*1000);end=time.monotonic()+45
+    try:
+        taps.lock(log,now)
+        for a in log['alerts'].values():
+            if a['result'] or not a.get('mid') or a['t']<now-14*86400_000:continue
+            if time.monotonic()>=end:break
+            try:taps.see(a,get(a['mid']),now)
+            except Gone:a['mid']=None # he deleted the alert
+    except Exception as x:print('Taps not read:',type(x).__name__,flush=True) # the log is public: no details
+
 def once(sent,fails,log=None):
     for name,(feed,sym,dec) in MARKETS.items():
         if name in PAUSED:
@@ -210,7 +229,7 @@ def once(sent,fails,log=None):
                 try:post(f'**{name}: price feed is down.** No {name} signals until it is back.')
                 except Exception:traceback.print_exc()
         save_state(sent)
-    if log is not None:score.save(log)
+    if log is not None:taps_step(log);score.save(log)
 
 def scorecard(sent,fails,log,now,send=post,refresh=once):
     """Once per week, after Friday's close or whenever the bot next runs: update results, then post the total."""
