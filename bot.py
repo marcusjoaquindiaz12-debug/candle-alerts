@@ -7,7 +7,7 @@ Webhook: environment variable DISCORD_WEBHOOK. Without it, messages are printed 
 """
 import argparse,json,os,time,traceback,urllib.request,uuid
 from datetime import datetime,timedelta
-import engine,feeds
+import engine,feeds,score
 from chart import draw,ph
 MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
@@ -57,7 +57,7 @@ def scan(name,rows,dec,hourly=None):
     engine.run(B,events=ev,rnd=dec,**kw)
     return B,ev
 
-def check(name,rows,dec,sent,send=post,hourly=None):
+def check(name,rows,dec,sent,send=post,hourly=None,log=None):
     """Post what is new. A setup is identified by market, order bar and side, so nothing is sent twice."""
     B,ev=scan(name,rows,dec,hourly);by={}
     for e in ev:by.setdefault((e['armT'],e['d']),[]).append(e)
@@ -69,6 +69,7 @@ def check(name,rows,dec,sent,send=post,hourly=None):
         else:
             for e in es:
                 if e['kind'] not in done:send(follow_msg(name,e));done.append(e['kind'])
+        if log is not None:score.record(log,k,name,es)
     return B
 
 def load_state():
@@ -84,19 +85,29 @@ def hours(name,sym):
     if n<25 or time.time()-h[-1][0]/1000>3*3600:raise RuntimeError(f'hourly candles are short or old ({n} sessions)')
     return h
 
-def once(sent,fails):
+def once(sent,fails,log=None):
     for name,(feed,sym,dec) in MARKETS.items():
         try:
             rows=feed(sym);age=time.time()-(rows[-1][0]/1000+300)
             print(datetime.now(engine.Z).strftime('%H:%M:%S'),name,'bars',len(rows),'last close',rows[-1][4],f'{age/60:.1f} min ago',flush=True)
             if age>1200:raise RuntimeError(f'candles are {age/60:.0f} minutes old')
-            check(name,rows,dec,sent,hourly=hours(name,sym));fails[name]=0
+            check(name,rows,dec,sent,hourly=hours(name,sym),log=log);fails[name]=0
         except Exception as x:
             traceback.print_exc();fails[name]=fails.get(name,0)+1
             if fails[name]==6:
                 try:post(f'**{name}: price feed is down.** No {name} signals until it is back.')
                 except Exception:traceback.print_exc()
         save_state(sent)
+    if log is not None:score.save(log)
+
+def scorecard(sent,fails,log,now,send=post,refresh=once):
+    """Once per week, after Friday's close or whenever the bot next runs: update results, then post the total."""
+    try:
+        week=score.due(log,now)
+        if week:
+            refresh(sent,fails,log);send(score.weekly(log,week));score.close_week(log,week)
+        score.save(log)
+    except Exception:traceback.print_exc() # never let the scorecard stop the alerts
 
 def main():
     a=argparse.ArgumentParser();a.add_argument('--once',action='store_true');a.add_argument('--test',action='store_true');a.add_argument('--hours',type=float,default=5.6);a=a.parse_args()
@@ -108,11 +119,12 @@ def main():
                 post(f"@everyone TEST, old setup from {ph(e['armT']+300_000,'%b %-d')}. Do not trade.\n"+order_msg(name,e,dec).replace('@everyone ',''),draw(B[:e['i']+1],e,name,dec))
             else:post(f'TEST: {name} feed works, no setup in the last {len(B)} candles.')
         return
-    sent,fails=load_state(),{};end=time.time()+a.hours*3600
+    sent,fails,log=load_state(),{},score.load();end=time.time()+a.hours*3600
     while True:
         n=datetime.now(engine.Z);m=n.hour*60+n.minute
+        scorecard(sent,fails,log,n)
         if not a.once and (n.weekday()>4 or m>=STOP_AT or time.time()>end):print('Done for now.');return
-        if a.once or m>=115:once(sent,fails)
+        if a.once or m>=115:once(sent,fails,log)
         if a.once:return
         time.sleep(300-time.time()%300+6) # just after each 5M close
 
