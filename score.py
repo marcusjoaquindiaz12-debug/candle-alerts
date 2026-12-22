@@ -1,14 +1,15 @@
 """Scorecard: keeps the result of every alert that was sent and builds one weekly total for Discord."""
 import json,os
 from datetime import datetime,timedelta
-from chart import ph
+from chart import fmt,ph
 from engine import Z
 LOG='state/score.json'
 CLOSE=14*60+40 # Friday, NY minutes: the last order of the week has filled or expired
 END=('win','loss','cancel')
 
 def load():
-    try:return json.load(open(LOG))
+    try:
+        with open(LOG) as f:return json.load(f)
     except FileNotFoundError:pass
     except ValueError:os.replace(LOG,LOG+'.broken') # keep the file, start again
     return {'alerts':{},'posted':None}
@@ -43,7 +44,7 @@ def tally(A):
 def weekly(log,week):
     """Text for one week: every result not reported before, so each alert counts once even if the bot was off."""
     every=list(log['alerts'].values());new=sorted((a for a in every if a['result'] and a['week'] is None),key=lambda a:a['end'])
-    out=[f"📊 **Scorecard, week ending {datetime.fromisoformat(week):%b %-d}**",f'This week: {tally(new)}']
+    out=[f"📊 **Scorecard, week ending {fmt(datetime.fromisoformat(week),'%b %-d')}**",f'This week: {tally(new)}']
     for a in new[-20:]:
         res={'win':f"✅ {a['r']:+.1f}R",'loss':f"❌ {a['r']:+.1f}R",'cancel':'⚠️ cancelled'}[a['result']]
         out.append(f"{res}  {a['market']} {'BUY' if a['d']==1 else 'SELL'}, {ph(a['t']+300_000,'%a %b %-d %-I:%M %p')} PH")

@@ -1,5 +1,5 @@
 """Draw one signal: candles, sweep, MSS, FVG, entry, stop and target."""
-import io
+import io,os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import matplotlib;matplotlib.use('Agg')
@@ -10,7 +10,8 @@ PH=ZoneInfo('Asia/Manila')
 WAIT=30*300_000 # an unfilled order is cancelled after 30 candles
 BG,GRID,INK,DIM='#131722','#1f2431','#eceff5','#9aa1b1'
 UP,DN,GOLD,BLUE='#26a69a','#ef5350','#f0b429','#5b9dff'
-def ph(ms,f='%-I:%M %p'):return datetime.fromtimestamp(ms/1000,PH).strftime(f)
+def fmt(when,f):return when.strftime(f.replace('%-','%#') if os.name=='nt' else f) # Windows writes 'no leading zero' differently
+def ph(ms,f='%-I:%M %p'):return fmt(datetime.fromtimestamp(ms/1000,PH),f)
 NAMES={'S':'swing','A':'Asia','L':'London','PD':"yesterday's"}
 
 def draw(B,e,name,dec,past=15,tag=None):
@@ -99,7 +100,7 @@ def draw_daily(D,e,name,dec,show=45):
     ax.yaxis.tick_right();ax.tick_params(colors=DIM,labelsize=9.5,length=0,pad=7);gap=h*.05
     for y,c in ((en,INK),(st,DN)):ax.annotate(f'{y:,.{dec}f}',(1,y),xycoords=('axes fraction','data'),xytext=(6,0),textcoords='offset points',color=BG if c==INK else '#ffffff',fontsize=11,fontweight='bold',va='center',zorder=7,annotation_clip=False,bbox=dict(facecolor=c,edgecolor='none',boxstyle='square,pad=.32'))
     ax.yaxis.set_major_formatter(lambda v,_:'' if min(abs(v-en),abs(v-st))<gap else f'{v:,.0f}')
-    tk=list(range(lo,last+1))[::6];ax.set_xticks(tk,[datetime.fromordinal(D[i][5]).strftime('%b %-d') for i in tk]);ax.grid(color=GRID,lw=.7);ax.set_axisbelow(True)
+    tk=list(range(lo,last+1))[::6];ax.set_xticks(tk,[fmt(datetime.fromordinal(D[i][5]),'%b %-d') for i in tk]);ax.grid(color=GRID,lw=.7);ax.set_axisbelow(True)
     for s in ax.spines.values():s.set_visible(False)
     ax.set_title(f'{name} DAILY   BUY',loc='left',color=UP,fontsize=15,fontweight='bold',pad=12)
     ax.set_title(ph(e['t']+300_000,'%a %b %-d, %-I:%M %p')+' PH time',loc='right',color=DIM,fontsize=11,pad=12)
