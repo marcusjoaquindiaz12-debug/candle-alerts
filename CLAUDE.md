@@ -42,7 +42,7 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 
 **Taps.** The owner reacts to an alert: ✅ took it, ❌ skipped it, ⏰ missed it. After ❌ an optional reason: 📰 news, 📉 market looked wrong, 🤏 bad stop or target. No tap, or two different main taps, is no answer. A tap counts only if the bot saw it before the trade ended (`taps.lock`), so do not loosen that rule. Taps are read after each candle check, only for open alerts. Skip reasons are ideas to test on old candles, not proof.
 
-**Status message.** One silent message, edited after a candle check when its text changes. It shows open setups, the last 5 alerts, results against the backtest, and results by tap. If it is deleted, the bot posts a new one, which the owner has to pin again. Taps and status run after the alerts, with one short try each, so a Discord problem cannot hold up an alert.
+**Status message.** One silent message, edited after a candle check when its text changes, and at least hourly. It shows open setups, the last 5 alerts, results against the backtest, and results by tap. If it is deleted, the bot posts a new one within an hour of running, which the owner has to pin again. Taps and status run after the alerts, with one short try each, so a Discord problem cannot hold up an alert.
 
 ## How it runs
 

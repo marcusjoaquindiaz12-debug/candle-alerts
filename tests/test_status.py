@@ -57,3 +57,11 @@ def test_evening_updates_after_the_daily_check(monkeypatch):
     monkeypatch.setattr(bot,'datetime',D);monkeypatch.setattr(bot.time,'sleep',lambda s:clock.__setitem__(0,clock[0]+timedelta(seconds=s)));monkeypatch.setattr(bot,'scorecard',lambda *a:None);monkeypatch.setattr(sys,'argv',['bot.py'])
     monkeypatch.setattr(bot,'daily_all',lambda log:(seq.append('daily'),len(seq)==2)[1]);monkeypatch.setattr(bot,'taps_step',lambda log:seq.append('taps'));monkeypatch.setattr(bot,'status_step',lambda *a:seq.append('status'))
     bot.main();assert seq==['daily','daily','taps','status']
+def test_unchanged_status_is_refreshed_hourly_so_a_deleted_one_comes_back():
+    ids=['9','10'];calls=[]
+    def send(t,edit=None,**k):
+        calls.append(edit)
+        if edit:raise bot.Gone('x')
+        return ids.pop(0)
+    bot.status_step(book(),{},send,NOW);bot.status_step(book(),{},send,NOW+3_000_000);assert calls==[None]
+    bot.status_step(book(),{},send,NOW+3_600_000);assert calls==[None,'9',None] and json.load(open(bot.STATUS))['id']=='10'

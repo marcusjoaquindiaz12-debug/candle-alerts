@@ -69,3 +69,14 @@ def test_alerts_go_out_before_taps_are_read(monkeypatch,tmp_path):
     monkeypatch.setattr(bot,'MARKETS',{n:(lambda s:rows,)+m[1:] for n,m in bot.MARKETS.items()});monkeypatch.setattr(bot,'hours',lambda *a:None)
     monkeypatch.setattr(bot,'check',lambda name,*a,**k:(seq.append(name),[])[1]);monkeypatch.setattr(bot,'previews_step',lambda *a:None);monkeypatch.setattr(bot,'daily_all',lambda *a:True)
     monkeypatch.setattr(bot,'taps_step',lambda log:seq.append('taps'));monkeypatch.setattr(bot,'status_step',lambda *a:seq.append('status'));bot.once({},{},book());assert seq==['NAS100','US30','taps','status']
+import http.client
+@pytest.mark.parametrize('broken',[TimeoutError(),ConnectionResetError(),http.client.IncompleteRead(b'{')])
+def test_reply_lost_after_discord_accepted_the_alert(monkeypatch,broken):
+    monkeypatch.setenv('DISCORD_WEBHOOK','https://example.test/hook');n=[]
+    class Reply:
+        def __enter__(s):return s
+        def __exit__(s,*a):return False
+        def read(s):raise broken
+    monkeypatch.setattr(bot.urllib.request,'urlopen',lambda *a,**k:(n.append(1),Reply())[1])
+    assert bot.post('x') is None and len(n)==1 # sent once, so the caller must not see a failure
+    with pytest.raises(ValueError):bot.reactions('7') # an unread message is not the same as no taps

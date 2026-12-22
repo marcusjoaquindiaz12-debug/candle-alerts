@@ -8,7 +8,7 @@ python bot.py --test-reactions  post one message and wait for a tap, to check th
 python bot.py --test     post the latest past setup of each market, marked TEST
 Webhook: environment variable DISCORD_WEBHOOK. Without it, messages are printed and charts saved to out/.
 """
-import argparse,json,os,time,traceback,urllib.request,uuid
+import argparse,http.client,json,os,time,traceback,urllib.request,uuid
 from datetime import datetime,timedelta
 import daily,engine,feeds,score,status,taps
 from chart import draw,draw_daily,ph
@@ -62,7 +62,9 @@ def discord(method,url,data=None,headers={},tries=4,timeout=30):
     req=urllib.request.Request(url,data=data,method=method,headers={**headers,'User-Agent':'signal-bot/1.0'})
     for n in range(tries):
         try:
-            with urllib.request.urlopen(req,timeout=timeout) as r:return r.read()
+            with urllib.request.urlopen(req,timeout=timeout) as r:
+                try:return r.read()
+                except (OSError,http.client.HTTPException):return b'' # Discord accepted it, only the reply was lost: failing here would send an alert twice
         except urllib.error.HTTPError as x:
             if x.code==404 and method!='POST':raise Gone('Discord message is gone') from None
             if x.code not in(429,500,502,503) or n==tries-1:raise RuntimeError(f'Discord refused the message: HTTP {x.code}') from None
@@ -217,12 +219,12 @@ def status_step(log,sent,send=post,now=None):
     now=now or int(time.time()*1000);old=load_state(STATUS)
     try:
         body=status.text(log,sent,PAUSED,now)
-        if body==old.get('body'):return
+        if body==old.get('body') and now-old.get('t',0)<3600_000:return # once an hour anyway, to notice if it was deleted
         put=lambda edit:send(f'{body}\nUpdated {ph(now)} PH',edit=edit,silent=True,tries=1,timeout=10)
         try:mid=put(old.get('id'))
         except Gone:mid=put(None) # deleted by hand, or lost: post a new one
         os.makedirs('state',exist_ok=True)
-        with open(STATUS,'w') as f:json.dump(dict(id=mid,body=body),f)
+        with open(STATUS,'w') as f:json.dump(dict(id=mid,body=body,t=now),f)
     except Exception as x:print('Status not updated:',type(x).__name__,flush=True) # the log is public: no details
 
 def once(sent,fails,log=None):
