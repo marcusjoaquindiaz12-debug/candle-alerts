@@ -15,6 +15,7 @@ MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
  'US30':(feeds.yahoo,'YM=F',0),
  'GOLD':(feeds.hyperliquid,'xyz:GOLD',2)}
+PAUSED=('GOLD',) # no alerts or previews: lost on real gold prices, 2011 to 2026. Remove the name to switch it back on
 STRICT=dict(mid=False,minR=1.0,cap=1.0)
 RULES={'NAS100':dict(STRICT,goal=2.0),'GOLD':STRICT} # 1H trend on, target exactly 2R on NAS100 and 1R on gold; these markets also use engine.day_gate, the rest use the defaults
 HOURLY={'NAS100':feeds.hyperliquid_1h,'GOLD':feeds.hyperliquid_1h}
@@ -177,6 +178,8 @@ def previews_step(name,*a):
 
 def once(sent,fails,log=None):
     for name,(feed,sym,dec) in MARKETS.items():
+        if name in PAUSED:
+            previews_step(name,[],[],dec);continue # clear a preview left from before the pause
         try:
             rows=feed(sym);age=time.time()-(rows[-1][0]/1000+300)
             print(datetime.now(engine.Z).strftime('%H:%M:%S'),name,'bars',len(rows),'last close',rows[-1][4],f'{age/60:.1f} min ago',flush=True)
@@ -216,6 +219,7 @@ def main():
         print('No old preview in the candles.');return
     if a.test:
         for name,(feed,sym,dec) in MARKETS.items():
+            if name in PAUSED:continue
             B,ev=scan(name,feed(sym),dec,hours(name,sym));o=[e for e in ev if e['kind']=='order']
             if o:
                 e=o[-1]
