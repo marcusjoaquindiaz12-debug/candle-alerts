@@ -1,0 +1,31 @@
+name: signals
+on:
+  schedule:
+    # Starts hourly across London and New York. One run loops for hours; later starts wait their turn.
+    - cron: '17 5-18 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send test alerts of old setups
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: signals
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13', cache: pip}
+      - run: pip install -q -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with: {path: state, key: 'sent-${{ github.run_id }}', restore-keys: sent-}
+      - run: python bot.py ${{ inputs.test && '--test' || '' }}
+        env: {DISCORD_WEBHOOK: '${{ secrets.DISCORD_WEBHOOK }}'}
+      - uses: actions/cache/save@v4
+        if: always() && !inputs.test
+        with: {path: state, key: 'sent-${{ github.run_id }}-${{ github.run_attempt }}'}
