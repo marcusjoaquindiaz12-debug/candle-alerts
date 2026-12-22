@@ -2,7 +2,7 @@
 
 run() returns closed trades; pass events=[] to also collect every order event for alerts.
 gate(i,d,level) can refuse an order; cap limits the target to that many R.
-Defaults are the settings for US30 and gold: 5M, 1H trend, NY midnight side, London 02-05 + NY 08-12 (NY time), min 1R.
+Defaults are the settings for US30: 5M, 1H trend, NY midnight side, London 02-05 + NY 08-12 (NY time), min 1R.
 """
 from datetime import datetime
 from zoneinfo import ZoneInfo
