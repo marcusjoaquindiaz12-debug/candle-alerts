@@ -3,13 +3,14 @@
 python bot.py            loop until the day's sessions are over (or --hours)
 python bot.py --once     one check
 python bot.py --test-preview  post, edit and delete one old preview, to check Discord accepts all three
+python bot.py --test-daily    post one old daily buy, marked TEST, without a push
 python bot.py --test     post the latest past setup of each market, marked TEST
 Webhook: environment variable DISCORD_WEBHOOK. Without it, messages are printed and charts saved to out/.
 """
 import argparse,json,os,time,traceback,urllib.request,uuid
 from datetime import datetime,timedelta
-import engine,feeds,score
-from chart import draw,ph
+import daily,engine,feeds,score
+from chart import draw,draw_daily,ph
 MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
  'US30':(feeds.yahoo,'YM=F',0),
@@ -21,6 +22,10 @@ NOTE={'US30':'Price feed is about 10 minutes behind, so check your chart first.'
 TAG={'NAS100':'TESTED','GOLD':'TESTED','US30':'UNTESTED, DELAYED FEED'} # preview title
 STATE='state/sent.json'
 PREVIEWS='state/preview.json' # the preview messages now in Discord
+DAILY='state/daily.json' # daily buys already sent
+DAILY_ON=('NAS100',) # tested on NAS100 only
+EVENING=(18*60+2,19*60+30) # NY minutes, Sunday to Thursday: the new session has just opened
+LATE=8*3600 # a daily buy found later than this is skipped; entering up to 8 hours late tested about the same
 STOP_AT=14*60+40 # NY minutes: last order is 12:00 and expires after 30 bars
 
 def post(text,png=None,edit=None,silent=False):
@@ -113,6 +118,43 @@ def sync_previews(name,B,found,dec,live,send=post,drop=unpost):
         except Gone:mid=old[0] # he deleted it: leave it gone
         live[k]=[mid,text]
 
+def daily_msg(name,e,dec,now=None):
+    p=lambda v:f'{v:,.{dec}f}'
+    if e['kind']=='order':return f"@everyone 🟢 **{name} DAILY BUY now, about {p(now or e['entry'])}** | Stop {p(e['stop'])} ({e['entry']-e['stop']:,.0f} points below) | No target, hold until the SELL alert"
+    if e['why']=='stop':return f"@everyone ❌ **{name} DAILY: stop hit, {e['r']:+.1f}R.**"
+    return f"@everyone 🔔 **{name} DAILY: SELL now, close the buy.** {e['r']:+.1f}R at {p(e['price'])} ({ph(e['t']+300_000)} PH)"
+
+def daily_step(name,five,hourly,dec,sent,log=None,send=post,now=None):
+    """Send what is new in the daily rule. Returns whether the candles already show the current session."""
+    now=now or datetime.now(engine.Z);D=daily.sessions(engine.tag(five),engine.tag(hourly));day=daily.today(now)
+    ev=daily.events(D,daily.finished(D[-1][5],now),dec);by={}
+    for e in ev:by.setdefault(e['armT'],[]).append(e)
+    for t,es in by.items():
+        k=f'{name} daily|{t}|1';done=sent.get(k)
+        if done is None:
+            if len(es)>1 or now.timestamp()-t/1000>LATE:continue # over, or too late to join
+            send(daily_msg(name,es[0],dec,five[-1][4]),draw_daily(D,es[0],name,dec));sent[k]=['order']
+        else:
+            for e in es:
+                if e['kind'] not in done:send(daily_msg(name,e,dec));done.append(e['kind'])
+        if log is not None:score.record(log,k,name+' daily',es)
+    return D[-1][5]==day or daily.closed(datetime.fromordinal(day).date())
+
+def daily_all(log=None,rows=None):
+    """All daily markets. Extra to the 5M signals, so a problem here is only printed. True once nothing is left to wait for."""
+    ok=True
+    for name in DAILY_ON:
+        sent=load_state(DAILY)
+        try:
+            feed,sym,dec=MARKETS[name];five,hourly=rows or (feed(sym),hours(name,sym));up=daily_step(name,five,hourly,dec,sent,log);ok&=up
+            print(datetime.now(engine.Z).strftime('%H:%M:%S'),name,'daily check, session open' if up else 'daily check, waiting for the new session',flush=True)
+        except Exception:traceback.print_exc();ok=False
+        old=(time.time()-60*86400)*1000;os.makedirs('state',exist_ok=True);json.dump({k:v for k,v in sent.items() if int(k.split('|')[1])>old},open(DAILY,'w'))
+    if log is not None:score.save(log)
+    return ok
+
+def evening(n):return n.weekday() in(6,0,1,2,3) and EVENING[0]<=n.hour*60+n.minute<EVENING[1]
+
 def load_state(path=STATE):
     try:return json.load(open(path))
     except (OSError,ValueError):return {}
@@ -139,8 +181,9 @@ def once(sent,fails,log=None):
             rows=feed(sym);age=time.time()-(rows[-1][0]/1000+300)
             print(datetime.now(engine.Z).strftime('%H:%M:%S'),name,'bars',len(rows),'last close',rows[-1][4],f'{age/60:.1f} min ago',flush=True)
             if age>1200:raise RuntimeError(f'candles are {age/60:.0f} minutes old')
-            found=[];B=check(name,rows,dec,sent,hourly=hours(name,sym),log=log,previews=found);fails[name]=0
+            found=[];hourly=hours(name,sym);B=check(name,rows,dec,sent,hourly=hourly,log=log,previews=found);fails[name]=0
             save_state(sent);previews_step(name,B,found,dec)
+            if name in DAILY_ON:daily_all(log,(rows,hourly))
         except Exception as x:
             traceback.print_exc();fails[name]=fails.get(name,0)+1
             if fails[name]==6:
@@ -160,7 +203,10 @@ def scorecard(sent,fails,log,now,send=post,refresh=once):
     except Exception:traceback.print_exc() # never let the scorecard stop the alerts
 
 def main():
-    a=argparse.ArgumentParser();a.add_argument('--once',action='store_true');a.add_argument('--test',action='store_true');a.add_argument('--test-preview',action='store_true');a.add_argument('--hours',type=float,default=5.6);a=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('--once',action='store_true');a.add_argument('--test',action='store_true');a.add_argument('--test-preview',action='store_true');a.add_argument('--test-daily',action='store_true');a.add_argument('--hours',type=float,default=5.6);a=a.parse_args()
+    if a.test_daily:
+        name=DAILY_ON[0];feed,sym,dec=MARKETS[name];D=daily.sessions(engine.tag(feed(sym)),engine.tag(hours(name,sym)));e=[e for e in daily.events(D,False,dec) if e['kind']=='order'][-1]
+        post('TEST, old setup. Do not trade.\n'+daily_msg(name,e,dec).replace('@everyone ',''),draw_daily(D[:e['i']+1],e,name,dec),silent=True);return
     if a.test_preview:
         for name,(feed,sym,dec) in MARKETS.items():
             found=[];B,_=scan(name,feed(sym),dec,hours(name,sym),found)
@@ -180,6 +226,9 @@ def main():
     while True:
         n=datetime.now(engine.Z);m=n.hour*60+n.minute
         scorecard(sent,fails,log,n)
+        if not a.once and evening(n): # one short check just after the new session opens
+            if m>=18*60+5 and n.second>=5 and daily_all(log):print('Daily check done.');return
+            time.sleep(20);continue
         if not a.once and (n.weekday()>4 or m>=STOP_AT or time.time()>end):print('Done for now.');return
         if a.once or m>=115:once(sent,fails,log)
         if a.once:return

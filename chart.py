@@ -81,3 +81,27 @@ def draw(B,e,name,dec,past=15,tag=None):
     ax.set_title(ph(e['armT']+300000,'%a %b %-d, %-I:%M %p')+' PH time',loc='right',color=DIM,fontsize=11,pad=12)
     ax.text(.5,-.085,'NOT A SIGNAL YET. Do not place the order until it confirms.' if pre else f"Cancel if not filled by {ph(e['armT']+300000+WAIT)} PH",transform=ax.transAxes,color=GOLD,fontsize=11.5,ha='center',va='top')
     o=io.BytesIO();f.savefig(o,format='png',facecolor=BG,bbox_inches='tight',pad_inches=.25);plt.close(f);return o.getvalue()
+
+def draw_daily(D,e,name,dec,show=45):
+    """The daily buy: D = sessions from daily.py, e = its order event. Returns PNG bytes."""
+    n=e['i'];lo=max(0,n-show);last=len(D)-1;end=last+13;en,st=e['entry'],e['stop']
+    f,ax=plt.subplots(figsize=(12,6.75),dpi=110,facecolor=BG);ax.set_facecolor(BG)
+    for i in range(lo,last+1):
+        o,h,l,c=D[i][1:5];k=UP if c>=o else DN
+        ax.plot([i,i],[l,h],color=k,lw=1.3,zorder=3);ax.add_patch(Rectangle((i-.33,min(o,c)),.66,max(abs(c-o),1e-9),facecolor=k,edgecolor=k,lw=.6,zorder=3))
+    ys=[v for x in D[lo:last+1] for v in x[2:4]]+[st];a,b=min(ys),max(ys);h=b-a;ax.set_xlim(lo-1,end);ax.set_ylim(a-h*.12,b+h*.1)
+    ax.add_patch(Rectangle((n-.5,st),end-n+.5,en-st,facecolor=DN,alpha=.18,edgecolor='none',zorder=1))
+    w=D[n-1];ax.add_patch(Rectangle((n-1.5,w[3]),1,w[2]-w[3],facecolor=GOLD,alpha=.16,edgecolor=GOLD,lw=1.4,zorder=2))
+    halo=dict(facecolor=BG,edgecolor='none',alpha=.8,pad=1.5)
+    ax.annotate(f"1  Weak close: bottom {max(1,round(e['strength']*100))}% of the day",(n-1,w[3]),xytext=(n-3,st),color=GOLD,fontsize=11,ha='right',va='center',zorder=6,bbox=halo,arrowprops=dict(arrowstyle='-',color=GOLD,lw=1.2,shrinkB=2))
+    for y,c,t,o in ((en,INK,'2  BUY AT MARKET',1),(st,DN,f'STOP   -{en-st:,.{dec}f} pts   1R',-1)):
+        ax.plot([n-.5,end],[y,y],color=c,lw=2,zorder=4);ax.annotate(t,((n+end)/2,y),xytext=(0,o*11),textcoords='offset points',color=c,fontsize=11,fontweight='bold',ha='center',va='center',zorder=6,bbox=halo)
+    ax.yaxis.tick_right();ax.tick_params(colors=DIM,labelsize=9.5,length=0,pad=7);gap=h*.05
+    for y,c in ((en,INK),(st,DN)):ax.annotate(f'{y:,.{dec}f}',(1,y),xycoords=('axes fraction','data'),xytext=(6,0),textcoords='offset points',color=BG if c==INK else '#ffffff',fontsize=11,fontweight='bold',va='center',zorder=7,annotation_clip=False,bbox=dict(facecolor=c,edgecolor='none',boxstyle='square,pad=.32'))
+    ax.yaxis.set_major_formatter(lambda v,_:'' if min(abs(v-en),abs(v-st))<gap else f'{v:,.0f}')
+    tk=list(range(lo,last+1))[::6];ax.set_xticks(tk,[datetime.fromordinal(D[i][5]).strftime('%b %-d') for i in tk]);ax.grid(color=GRID,lw=.7);ax.set_axisbelow(True)
+    for s in ax.spines.values():s.set_visible(False)
+    ax.set_title(f'{name} DAILY   BUY',loc='left',color=UP,fontsize=15,fontweight='bold',pad=12)
+    ax.set_title(ph(e['t']+300_000,'%a %b %-d, %-I:%M %p')+' PH time',loc='right',color=DIM,fontsize=11,pad=12)
+    ax.text(.5,-.085,'No target. Hold until the SELL alert, usually 3 to 4 days.',transform=ax.transAxes,color=GOLD,fontsize=11.5,ha='center',va='top')
+    o=io.BytesIO();f.savefig(o,format='png',facecolor=BG,bbox_inches='tight',pad_inches=.25);plt.close(f);return o.getvalue()
