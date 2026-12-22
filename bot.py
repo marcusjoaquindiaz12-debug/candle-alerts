@@ -8,7 +8,7 @@ Webhook: environment variable DISCORD_WEBHOOK. Without it, messages are printed 
 import argparse,json,os,time,traceback,urllib.request,uuid
 from datetime import datetime,timedelta
 import engine,feeds
-from chart import draw
+from chart import draw,ph
 MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
  'US30':(feeds.yahoo,'YM=F',0),
@@ -17,14 +17,16 @@ NOTE={'US30':'Price feed is about 10 minutes behind, so check your chart first.'
 STATE='state/sent.json'
 STOP_AT=14*60+40 # NY minutes: last order is 12:00 and expires after 30 bars
 
-def post(text,png=None):
+def post(text,png=None,embed=None):
     url=os.environ.get('DISCORD_WEBHOOK','').strip()
     if not url:
-        print(text)
+        print(text,json.dumps(embed,indent=1,ensure_ascii=False) if embed else '')
         if png:
             os.makedirs('out',exist_ok=True);open(f'out/{uuid.uuid4().hex[:8]}.png','wb').write(png)
         return
-    b=uuid.uuid4().hex;pay=json.dumps({'content':text,'allowed_mentions':{'parse':['everyone']}})
+    b=uuid.uuid4().hex;msg={'content':text,'allowed_mentions':{'parse':['everyone']}}
+    if embed:msg['embeds']=[dict(embed,**({'image':{'url':'attachment://chart.png'}} if png else {}))]
+    pay=json.dumps(msg)
     body=f'--{b}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n{pay}\r\n'.encode()
     if png:body+=f'--{b}\r\nContent-Disposition: form-data; name="files[0]"; filename="chart.png"\r\nContent-Type: image/png\r\n\r\n'.encode()+png+b'\r\n'
     req=urllib.request.Request(url,data=body+f'--{b}--\r\n'.encode(),headers={'Content-Type':f'multipart/form-data; boundary={b}','User-Agent':'signal-bot/1.0'})
@@ -36,16 +38,28 @@ def post(text,png=None):
             if n==3:raise RuntimeError('Discord could not be reached') from None
         time.sleep(3*(n+1))
 
-def order_text(name,e,dec):
-    p=lambda v:f'{v:,.{dec}f}';risk=abs(e['entry']-e['stop'])
-    return (f"@everyone **{name}: {'BUY' if e['d']==1 else 'SELL'} LIMIT {p(e['entry'])}**\n"
-            f"Stop {p(e['stop'])} ({p(risk)} away)\nTarget {p(e['target'])}\nReward {e['rr']:.1f}R"+(f'\n{NOTE[name]}' if name in NOTE else ''))
+GREEN,RED,GREY=0x0aac23,0xdc3c3d,0x8a8a8a
+NAMES={'S':'swing','A':'Asia','L':'London','PD':"yesterday's"}
+WAIT=30*300_000 # an unfilled order is cancelled after 30 candles
 
-def follow_text(name,e):
-    s='BUY' if e['d']==1 else 'SELL'
-    return {'fill':f'**{name} {s}: entry reached.** Leave the stop and target alone.',
-            'win':f"**{name} {s}: target hit, +{e.get('r',0):.1f}R.**",'loss':f'**{name} {s}: stop hit, -1R.**',
-            'cancel':f"@everyone **{name}: CANCEL the {s} limit.** "+('Price reached the target first.' if e.get('why')=='ran' else 'Price took too long to come back.')}[e['kind']]
+def order_msg(name,e,dec):
+    """Headline (also the phone notification) and the card under it. Times are Philippine time."""
+    p=lambda v:f'{v:,.{dec}f}';buy=e['d']==1;at=e['armT']+300_000
+    head=f"@everyone **{name} {'BUY' if buy else 'SELL'} LIMIT {p(e['entry'])}** | Stop {p(e['stop'])} | Target {p(e['target'])}"
+    f=lambda n,v:{'name':n,'value':v,'inline':True}
+    why=f"{NAMES[e['pic']['level'][0]].capitalize()} {'low' if buy else 'high'} swept, then MSS {'up' if buy else 'down'} with an FVG. 1H trend {'up' if buy else 'down'}."
+    if name in NOTE:why+='\n'+NOTE[name]
+    return head,{'title':f"{'🟢 BUY' if buy else '🔴 SELL'} {name}",'color':GREEN if buy else RED,'description':why,'fields':[
+        f('Entry (limit)',p(e['entry'])),f('Stop',f"{p(e['stop'])}\n{p(abs(e['entry']-e['stop']))} pts"),
+        f('Target',f"{p(e['target'])}\n{p(abs(e['target']-e['entry']))} pts, {e['rr']:.1f}R"),
+        f('Signal time',f'{ph(at)} PH'),f('Cancel if not filled by',f'{ph(at+WAIT)} PH')]}
+
+def follow_msg(name,e):
+    s='BUY' if e['d']==1 else 'SELL';t=f" ({ph(e['t']+300_000)} PH)"
+    text={'fill':(f'▶️ **{name} {s}: entry reached.** Leave the stop and target alone.'),
+            'win':(f"✅ **{name} {s}: target hit, +{e.get('r',0):.1f}R.**"),'loss':(f'❌ **{name} {s}: stop hit, -1R.**'),
+            'cancel':(f"⚠️ **{name}: CANCEL the {s} limit.** "+('Price reached the target first.' if e.get('why')=='ran' else 'Price took too long to come back.'))}[e['kind']]
+    return ('@everyone ' if e['kind']=='cancel' else '')+text+t
 
 def scan(name,rows,dec):
     B=engine.tag(rows);ev=[];engine.run(B,events=ev,rnd=dec)
@@ -59,10 +73,10 @@ def check(name,rows,dec,sent,send=post):
         k=f'{name}|{t}|{d}';done=sent.get(k)
         if done is None:
             if len(es)>1:continue # already filled or cancelled before we ever saw it
-            send(order_text(name,es[0],dec),draw(B,es[0],name,dec));sent[k]=['order']
+            head,card=order_msg(name,es[0],dec);send(head,draw(B,es[0],name,dec),card);sent[k]=['order']
         else:
             for e in es:
-                if e['kind'] not in done:send(follow_text(name,e));done.append(e['kind'])
+                if e['kind'] not in done:send(follow_msg(name,e));done.append(e['kind'])
     return B
 
 def load_state():
@@ -92,8 +106,8 @@ def main():
         for name,(feed,sym,dec) in MARKETS.items():
             B,ev=scan(name,feed(sym),dec);o=[e for e in ev if e['kind']=='order']
             if o:
-                e=o[-1];when=datetime.fromtimestamp(e['armT']/1000,engine.Z).strftime('%b %d %H:%M')
-                post(f'TEST, old setup from {when} NY. Do not trade.\n'+order_text(name,e,dec).replace('@everyone ',''),draw(B[:e['i']+1],e,name,dec))
+                e=o[-1];head,card=order_msg(name,e,dec);card['title']='TEST '+card['title']
+                post(f"TEST, old setup from {ph(e['armT']+300_000,'%b %-d')}. Do not trade.\n"+head.replace('@everyone ',''),draw(B[:e['i']+1],e,name,dec),card)
             else:post(f'TEST: {name} feed works, no setup in the last {len(B)} candles.')
         return
     sent,fails=load_state(),{};end=time.time()+a.hours*3600
