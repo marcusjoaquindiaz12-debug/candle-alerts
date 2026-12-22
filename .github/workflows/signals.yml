@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: signals
+  group: signals${{ inputs.test && '-test' || '' }} # tests never wait for the live run
 jobs:
   run:
     runs-on: ubuntu-latest
