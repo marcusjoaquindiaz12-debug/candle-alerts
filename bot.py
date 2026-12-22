@@ -13,6 +13,8 @@ MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
  'US30':(feeds.yahoo,'YM=F',0),
  'GOLD':(feeds.hyperliquid,'xyz:GOLD',2)}
+RULES={'NAS100':dict(bias=False,mid=False,minR=.5,cap=1.5)} # these markets also use engine.day_gate; the rest use the defaults
+HOURLY={'NAS100':feeds.hyperliquid_1h}
 NOTE={'US30':'Price feed is about 10 minutes behind, so check your chart first.'}
 STATE='state/sent.json'
 STOP_AT=14*60+40 # NY minutes: last order is 12:00 and expires after 30 bars
@@ -48,13 +50,15 @@ def follow_msg(name,e):
             'cancel':(f"⚠️ **{name}: CANCEL the {s} limit.** "+('Price reached the target first.' if e.get('why')=='ran' else 'Price took too long to come back.'))}[e['kind']]
     return '@everyone '+text+t
 
-def scan(name,rows,dec):
-    B=engine.tag(rows);ev=[];engine.run(B,events=ev,rnd=dec)
+def scan(name,rows,dec,hourly=None):
+    B=engine.tag(rows);ev=[];kw=dict(RULES.get(name,{}))
+    if name in RULES:kw['gate']=engine.day_gate(B,engine.tag(hourly))
+    engine.run(B,events=ev,rnd=dec,**kw)
     return B,ev
 
-def check(name,rows,dec,sent,send=post):
+def check(name,rows,dec,sent,send=post,hourly=None):
     """Post what is new. A setup is identified by market, order bar and side, so nothing is sent twice."""
-    B,ev=scan(name,rows,dec);by={}
+    B,ev=scan(name,rows,dec,hourly);by={}
     for e in ev:by.setdefault((e['armT'],e['d']),[]).append(e)
     for (t,d),es in by.items():
         k=f'{name}|{t}|{d}';done=sent.get(k)
@@ -73,13 +77,19 @@ def save_state(s):
     old=(time.time()-14*86400)*1000;s={k:v for k,v in s.items() if int(k.split('|')[1])>old}
     os.makedirs('state',exist_ok=True);json.dump(s,open(STATE,'w'))
 
+def hours(name,sym):
+    if name not in HOURLY:return None
+    h=HOURLY[name](sym);n=len({b[7] for b in engine.tag(h)})
+    if n<25 or time.time()-h[-1][0]/1000>3*3600:raise RuntimeError(f'hourly candles are short or old ({n} sessions)')
+    return h
+
 def once(sent,fails):
     for name,(feed,sym,dec) in MARKETS.items():
         try:
             rows=feed(sym);age=time.time()-(rows[-1][0]/1000+300)
             print(datetime.now(engine.Z).strftime('%H:%M:%S'),name,'bars',len(rows),'last close',rows[-1][4],f'{age/60:.1f} min ago',flush=True)
             if age>1200:raise RuntimeError(f'candles are {age/60:.0f} minutes old')
-            check(name,rows,dec,sent);fails[name]=0
+            check(name,rows,dec,sent,hourly=hours(name,sym));fails[name]=0
         except Exception as x:
             traceback.print_exc();fails[name]=fails.get(name,0)+1
             if fails[name]==6:
@@ -91,7 +101,7 @@ def main():
     a=argparse.ArgumentParser();a.add_argument('--once',action='store_true');a.add_argument('--test',action='store_true');a.add_argument('--hours',type=float,default=5.6);a=a.parse_args()
     if a.test:
         for name,(feed,sym,dec) in MARKETS.items():
-            B,ev=scan(name,feed(sym),dec);o=[e for e in ev if e['kind']=='order']
+            B,ev=scan(name,feed(sym),dec,hours(name,sym));o=[e for e in ev if e['kind']=='order']
             if o:
                 e=o[-1]
                 post(f"@everyone TEST, old setup from {ph(e['armT']+300_000,'%b %-d')}. Do not trade.\n"+order_msg(name,e,dec).replace('@everyone ',''),draw(B[:e['i']+1],e,name,dec))

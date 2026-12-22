@@ -1,7 +1,8 @@
 """5M signal rules.
 
 run() returns closed trades; pass events=[] to also collect every order event for alerts.
-Defaults are the live settings: 5M, 1H trend, NY midnight side, London 02-05 + NY 08-12 (NY time), min 1R.
+gate(i,d,level) can refuse an order; cap limits the target to that many R.
+Defaults are the settings for US30 and gold: 5M, 1H trend, NY midnight side, London 02-05 + NY 08-12 (NY time), min 1R.
 """
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -14,8 +15,27 @@ def tag(rows):
         if h==17 or w==5 or (w==4 and h>=17) or (w==6 and h<18): continue
         out.append(tuple(r[:5])+(h,d.toordinal(),d.toordinal()+(1 if h>=18 else 0),r[0]//3600000))
     return out
+def day_gate(B,hourly,ma=20,adr=14,rng=.4):
+    """Allow an order only on a swing sweep, with the daily trend, once today has moved enough.
+
+    B = tagged 5M bars, hourly = tagged 1H bars reaching back 20+ full sessions. Daily trend: last finished
+    session's close against its 20-session average. Moved enough: today's range over 40% of the 14-session average.
+    """
+    D={}
+    for b in hourly:
+        x=D.setdefault(b[7],[b[2],b[3],b[4],0]);x[0]=max(x[0],b[2]);x[1]=min(x[1],b[3]);x[2]=b[4];x[3]+=1
+    full=[k for k in sorted(D) if D[k][3]>=9] # shorter sessions are holidays
+    def gate(i,d,lvl):
+        if lvl[0]!='S':return False
+        day=B[i][7];p=[k for k in full if k<day][-max(ma,adr):]
+        if len(p)<max(ma,adr):return False
+        j=i
+        while j and B[j-1][7]==day:j-=1
+        t=B[j:i+1];mean=sum(D[k][2] for k in p[-ma:])/ma;avg=sum(D[k][0]-D[k][1] for k in p[-adr:])/adr
+        return d*(D[p[-1]][2]-mean)>0 and max(b[2] for b in t)-min(b[3] for b in t)>rng*avg
+    return gate
 class S: pass
-def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR=1.0,dispMult=1.0,log=None,rnd=2,entry='auto',maxW=20,maxRet=30,allow=(1,-1),stopBuf=.1,events=None):
+def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR=1.0,dispMult=1.0,log=None,rnd=2,entry='auto',maxW=20,maxRet=30,allow=(1,-1),stopBuf=.1,events=None,gate=None,cap=None):
     n=len(B);O=[b[1] for b in B];H=[b[2] for b in B];L=[b[3] for b in B];C=[b[4] for b in B];T=[]
     A=[None]*n;s=0
     for i in range(n):
@@ -120,7 +140,7 @@ def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR
                 if sl<=d*x.e:
                     x.st=3;emit('fill',i,x)
                     if sl<=d*x.s:close(-1,'S')
-                elif sh>=d*x.t or i-x.arm>=maxRet:x.st=0;emit('cancel',i,x,why='ran' if sh>=d*x.t else 'late')
+                elif sh>=d*x.t0 or i-x.arm>=maxRet:x.st=0;emit('cancel',i,x,why='ran' if sh>=d*x.t0 else 'late')
             w=sw[d]
             if x.st<=1 and w is not None and ok and not busy and (not big or w[1]!='S'):
                 x.st=1;x.sb=i;x.lvl=(w[1],w[0],w[2]);x.ext=w[4];x.eb=w[5];x.mss=x.mssb=x.near=x.far=None
@@ -143,8 +163,10 @@ def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR
                         if t1 is not None:
                             e=min(x.near,(t1+minR*ss)/(1+minR)) if entry=='auto' else x.near
                             rr=(t1-e)/(e-ss)
-                            if e>=x.far and rr>=minR-.001:
-                                x.e=round(d*e,rnd);x.s=round(d*ss,rnd);x.t=d*t1;x.rr=rr;x.arm=i;x.st=2;x.risk=abs(x.e-x.s) or 1e-9;x.cur=x.s;x.be=False;x.got=0;x.left=1
+                            if e>=x.far and rr>=minR-.001 and (gate is None or gate(i,d,x.lvl)):
+                                x.e=round(d*e,rnd);x.s=round(d*ss,rnd);x.t=x.t0=d*t1;x.rr=rr
+                                if cap and rr>cap:x.rr=cap;x.t=d*(e+cap*(e-ss)) # t0 stays the level that cancels an unfilled order
+                                x.arm=i;x.st=2;x.risk=abs(x.e-x.s) or 1e-9;x.cur=x.s;x.be=False;x.got=0;x.left=1
                                 x.pic=dict(level=x.lvl,ext=(x.eb,d*x.ext),mss=(d*x.mss,x.mssf,x.mssb),fvg=(d*x.near,d*x.far,x.fb))
                                 emit('order',i,x)
                                 if log is not None:log.append((i,d,x.e,x.s,x.t))

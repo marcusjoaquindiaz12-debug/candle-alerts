@@ -7,10 +7,12 @@ def _get(url,body=None):
         headers={'Content-Type':'application/json','User-Agent':'Mozilla/5.0'})
     with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
 
-def hyperliquid(coin):
+def hyperliquid(coin,interval='5m',bar=BAR,count=4990):
     now=int(time.time()*1000)
-    rows=_get('https://api.hyperliquid.xyz/info',{'type':'candleSnapshot','req':{'coin':coin,'interval':'5m','startTime':now-4990*BAR,'endTime':now}})
-    return [(c['t'],float(c['o']),float(c['h']),float(c['l']),float(c['c'])) for c in rows if c['t']+BAR<=now]
+    rows=_get('https://api.hyperliquid.xyz/info',{'type':'candleSnapshot','req':{'coin':coin,'interval':interval,'startTime':now-count*bar,'endTime':now}})
+    return [(c['t'],float(c['o']),float(c['h']),float(c['l']),float(c['c'])) for c in rows if c['t']+bar<=now]
+
+def hyperliquid_1h(coin):return hyperliquid(coin,'1h',3_600_000,24*60)
 
 def yahoo(symbol):
     now=int(time.time()*1000)
