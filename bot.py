@@ -13,7 +13,7 @@ MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
  'US30':(feeds.yahoo,'YM=F',0),
  'GOLD':(feeds.hyperliquid,'xyz:GOLD',2)}
-RULES={'NAS100':dict(bias=False,mid=False,minR=.5,cap=1.5)} # these markets also use engine.day_gate; the rest use the defaults
+RULES={'NAS100':dict(mid=False,minR=1.0,cap=1.0)} # 1H trend on, target exactly 1R; these markets also use engine.day_gate, the rest use the defaults
 HOURLY={'NAS100':feeds.hyperliquid_1h}
 NOTE={'US30':'Price feed is about 10 minutes behind, so check your chart first.'}
 STATE='state/sent.json'
