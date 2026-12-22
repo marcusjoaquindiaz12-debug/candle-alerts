@@ -4,6 +4,7 @@ python bot.py            loop until the day's sessions are over (or --hours)
 python bot.py --once     one check
 python bot.py --test-preview  post, edit and delete one old preview, to check Discord accepts all three
 python bot.py --test-daily    post one old daily buy, marked TEST, without a push
+python bot.py --test-reactions  post one message and wait for a tap, to check the bot can read it
 python bot.py --test     post the latest past setup of each market, marked TEST
 Webhook: environment variable DISCORD_WEBHOOK. Without it, messages are printed and charts saved to out/.
 """
@@ -52,18 +53,33 @@ def unpost(mid):
     else:print('deleted',mid)
 
 class Gone(RuntimeError):"""The message is not in Discord any more."""
-def discord(method,url,data=None,headers={}):
+def discord(method,url,data=None,headers={},tries=4,timeout=30):
     # Errors never include the url: the run log is public and the url is the secret.
     req=urllib.request.Request(url,data=data,method=method,headers={**headers,'User-Agent':'signal-bot/1.0'})
-    for n in range(4):
+    for n in range(tries):
         try:
-            with urllib.request.urlopen(req,timeout=30) as r:return r.read()
+            with urllib.request.urlopen(req,timeout=timeout) as r:return r.read()
         except urllib.error.HTTPError as x:
             if x.code==404 and method!='POST':raise Gone('Discord message is gone') from None
-            if x.code not in(429,500,502,503) or n==3:raise RuntimeError(f'Discord refused the message: HTTP {x.code}') from None
+            if x.code not in(429,500,502,503) or n==tries-1:raise RuntimeError(f'Discord refused the message: HTTP {x.code}') from None
         except urllib.error.URLError:
-            if n==3:raise RuntimeError('Discord could not be reached') from None
+            if n==tries-1:raise RuntimeError('Discord could not be reached') from None
         time.sleep(3*(n+1))
+
+def reactions(mid):
+    """Reactions on one of our own messages. One short try: reading taps must never hold up the next candle."""
+    url=os.environ.get('DISCORD_WEBHOOK','').strip()
+    return json.loads(discord('GET',f'{url}/messages/{mid}',tries=1,timeout=10)).get('reactions') or [] if url else []
+
+def test_reactions():
+    """Live check: can the webhook read a tap? Prints only yes or no, because the run log is public."""
+    mid=post('TEST. Tap ✅ on this message within 10 minutes.',silent=True);seen=False
+    try:
+        for _ in range(40):
+            time.sleep(15);seen=any(r['emoji']['name']=='✅' for r in reactions(mid))
+            if seen:break
+    finally:unpost(mid)
+    print('Tap seen' if seen else 'No tap seen');return seen
 
 def order_msg(name,e,dec):
     """One line, which is also the phone notification. Everything else is drawn on the chart."""
@@ -206,7 +222,8 @@ def scorecard(sent,fails,log,now,send=post,refresh=once):
     except Exception:traceback.print_exc() # never let the scorecard stop the alerts
 
 def main():
-    a=argparse.ArgumentParser();a.add_argument('--once',action='store_true');a.add_argument('--test',action='store_true');a.add_argument('--test-preview',action='store_true');a.add_argument('--test-daily',action='store_true');a.add_argument('--hours',type=float,default=5.6);a=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('--once',action='store_true');a.add_argument('--test',action='store_true');a.add_argument('--test-preview',action='store_true');a.add_argument('--test-daily',action='store_true');a.add_argument('--test-reactions',action='store_true');a.add_argument('--hours',type=float,default=5.6);a=a.parse_args()
+    if a.test_reactions:raise SystemExit(0 if test_reactions() else 1)
     if a.test_daily:
         name=DAILY_ON[0];feed,sym,dec=MARKETS[name];D=daily.sessions(engine.tag(feed(sym)),engine.tag(hours(name,sym)));e=[e for e in daily.events(D,False,dec) if e['kind']=='order'][-1]
         post('TEST, old setup. Do not trade.\n'+daily_msg(name,e,dec).replace('@everyone ',''),draw_daily(D[:e['i']+1],e,name,dec),silent=True);return
