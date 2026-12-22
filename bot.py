@@ -2,6 +2,7 @@
 
 python bot.py            loop until the day's sessions are over (or --hours)
 python bot.py --once     one check
+python bot.py --test-preview  post, edit and delete one old preview, to check Discord accepts all three
 python bot.py --test     post the latest past setup of each market, marked TEST
 Webhook: environment variable DISCORD_WEBHOOK. Without it, messages are printed and charts saved to out/.
 """
@@ -17,23 +18,42 @@ STRICT=dict(mid=False,minR=1.0,cap=1.0)
 RULES={'NAS100':STRICT,'GOLD':STRICT} # 1H trend on, target exactly 1R; these markets also use engine.day_gate, the rest use the defaults
 HOURLY={'NAS100':feeds.hyperliquid_1h,'GOLD':feeds.hyperliquid_1h}
 NOTE={'US30':'Price feed is about 10 minutes behind, so check your chart first.'}
+TAG={'NAS100':'TESTED','GOLD':'TESTED','US30':'UNTESTED, DELAYED FEED'} # preview title
 STATE='state/sent.json'
+PREVIEWS='state/preview.json' # the preview messages now in Discord
 STOP_AT=14*60+40 # NY minutes: last order is 12:00 and expires after 30 bars
 
-def post(text,png=None):
+def post(text,png=None,edit=None,silent=False):
+    """Send a message, or replace message `edit`. Returns the message id if silent."""
     url=os.environ.get('DISCORD_WEBHOOK','').strip()
     if not url:
         print(text)
         if png:
             os.makedirs('out',exist_ok=True);open(f'out/{uuid.uuid4().hex[:8]}.png','wb').write(png)
         return
-    b=uuid.uuid4().hex;pay=json.dumps({'content':text,'allowed_mentions':{'parse':['everyone']}})
+    b=uuid.uuid4().hex;pay={'content':text,'allowed_mentions':{'parse':[] if silent else ['everyone']}}
+    if edit:pay['attachments']=[] # drop the old chart
+    elif silent:pay['flags']=4096 # no push or sound
+    pay=json.dumps(pay)
     body=f'--{b}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n{pay}\r\n'.encode()
     if png:body+=f'--{b}\r\nContent-Disposition: form-data; name="files[0]"; filename="chart.png"\r\nContent-Type: image/png\r\n\r\n'.encode()+png+b'\r\n'
-    req=urllib.request.Request(url,data=body+f'--{b}--\r\n'.encode(),headers={'Content-Type':f'multipart/form-data; boundary={b}','User-Agent':'signal-bot/1.0'})
+    r=discord('PATCH' if edit else 'POST',f'{url}/messages/{edit}' if edit else url+('?wait=true' if silent else ''),body+f'--{b}--\r\n'.encode(),{'Content-Type':f'multipart/form-data; boundary={b}'})
+    return json.loads(r)['id'] if silent else None
+
+def unpost(mid):
+    url=os.environ.get('DISCORD_WEBHOOK','').strip()
+    if url:discord('DELETE',f'{url}/messages/{mid}')
+    else:print('deleted',mid)
+
+class Gone(RuntimeError):"""The message is not in Discord any more."""
+def discord(method,url,data=None,headers={}):
+    # Errors never include the url: the run log is public and the url is the secret.
+    req=urllib.request.Request(url,data=data,method=method,headers={**headers,'User-Agent':'signal-bot/1.0'})
     for n in range(4):
-        try:urllib.request.urlopen(req,timeout=30).close();return
+        try:
+            with urllib.request.urlopen(req,timeout=30) as r:return r.read()
         except urllib.error.HTTPError as x:
+            if x.code==404 and method!='POST':raise Gone('Discord message is gone') from None
             if x.code not in(429,500,502,503) or n==3:raise RuntimeError(f'Discord refused the message: HTTP {x.code}') from None
         except urllib.error.URLError:
             if n==3:raise RuntimeError('Discord could not be reached') from None
@@ -44,6 +64,10 @@ def order_msg(name,e,dec):
     p=lambda v:f'{v:,.{dec}f}';buy=e['d']==1
     return f"@everyone {'🟢' if buy else '🔴'} **{name} {'BUY' if buy else 'SELL'} LIMIT {p(e['entry'])}** | Stop {p(e['stop'])} | Target {p(e['target'])}"+(f'\n{NOTE[name]}' if name in NOTE else '')
 
+def preview_msg(name,e,dec):
+    p=lambda v:f'{v:,.{dec}f}';buy=e['d']==1
+    return f"👀 **{name} {'BUY' if buy else 'SELL'} PREVIEW {p(e['entry'])}** | Stop {p(e['stop'])} | Target {p(e['target'])} | Needs a 5M close {'above' if buy else 'below'} {p(e['pic']['mss'][0])}"+(f'\n{NOTE[name]}' if name in NOTE else '')
+
 def follow_msg(name,e):
     s='BUY' if e['d']==1 else 'SELL';t=f" ({ph(e['t']+300_000)} PH)"
     text={'fill':(f'▶️ **{name} {s}: entry reached.** Leave the stop and target alone.'),
@@ -51,15 +75,15 @@ def follow_msg(name,e):
             'cancel':(f"⚠️ **{name}: CANCEL the {s} limit.** "+('Price reached the target first.' if e.get('why')=='ran' else 'Price took too long to come back.'))}[e['kind']]
     return '@everyone '+text+t
 
-def scan(name,rows,dec,hourly=None):
+def scan(name,rows,dec,hourly=None,previews=None):
     B=engine.tag(rows);ev=[];kw=dict(RULES.get(name,{}))
     if name in RULES:kw['gate']=engine.day_gate(B,engine.tag(hourly))
-    engine.run(B,events=ev,rnd=dec,**kw)
+    engine.run(B,events=ev,rnd=dec,previews=previews,**kw)
     return B,ev
 
-def check(name,rows,dec,sent,send=post,hourly=None,log=None):
+def check(name,rows,dec,sent,send=post,hourly=None,log=None,previews=None):
     """Post what is new. A setup is identified by market, order bar and side, so nothing is sent twice."""
-    B,ev=scan(name,rows,dec,hourly);by={}
+    B,ev=scan(name,rows,dec,hourly,previews);by={}
     for e in ev:by.setdefault((e['armT'],e['d']),[]).append(e)
     for (t,d),es in by.items():
         k=f'{name}|{t}|{d}';done=sent.get(k)
@@ -72,8 +96,25 @@ def check(name,rows,dec,sent,send=post,hourly=None,log=None):
         if log is not None:score.record(log,k,name,es)
     return B
 
-def load_state():
-    try:return json.load(open(STATE))
+def sync_previews(name,B,found,dec,live,send=post,drop=unpost):
+    """Make Discord show exactly the previews open on the last bar: one silent message per market and side.
+
+    A confirmed or dead setup is no longer open, so its message is deleted. live = {market|side: [message id, text]}."""
+    now={f"{name}|{e['d']}":e for e in found if e['i']==len(B)-1}
+    for k in [k for k in live if k.startswith(name+'|') and k not in now]:
+        try:drop(live[k][0])
+        except Gone:pass # already deleted by hand
+        del live[k]
+    for k,e in now.items():
+        text=preview_msg(name,e,dec);old=live.get(k)
+        if old and old[1]==text:continue
+        png=draw(B,e,name,dec,tag=TAG[name])
+        try:mid=send(text,png,edit=old and old[0],silent=True)
+        except Gone:mid=old[0] # he deleted it: leave it gone
+        live[k]=[mid,text]
+
+def load_state(path=STATE):
+    try:return json.load(open(path))
     except (OSError,ValueError):return {}
 def save_state(s):
     old=(time.time()-14*86400)*1000;s={k:v for k,v in s.items() if int(k.split('|')[1])>old}
@@ -85,16 +126,25 @@ def hours(name,sym):
     if n<25 or time.time()-h[-1][0]/1000>3*3600:raise RuntimeError(f'hourly candles are short or old ({n} sessions)')
     return h
 
+def previews_step(name,*a):
+    """Previews are extra: a problem here never stops the signals."""
+    live=load_state(PREVIEWS)
+    try:sync_previews(name,*a,live)
+    except Exception:traceback.print_exc()
+    os.makedirs('state',exist_ok=True);json.dump(live,open(PREVIEWS,'w'))
+
 def once(sent,fails,log=None):
     for name,(feed,sym,dec) in MARKETS.items():
         try:
             rows=feed(sym);age=time.time()-(rows[-1][0]/1000+300)
             print(datetime.now(engine.Z).strftime('%H:%M:%S'),name,'bars',len(rows),'last close',rows[-1][4],f'{age/60:.1f} min ago',flush=True)
             if age>1200:raise RuntimeError(f'candles are {age/60:.0f} minutes old')
-            check(name,rows,dec,sent,hourly=hours(name,sym),log=log);fails[name]=0
+            found=[];B=check(name,rows,dec,sent,hourly=hours(name,sym),log=log,previews=found);fails[name]=0
+            save_state(sent);previews_step(name,B,found,dec)
         except Exception as x:
             traceback.print_exc();fails[name]=fails.get(name,0)+1
             if fails[name]==6:
+                previews_step(name,[],[],dec) # no prices, so no preview can be trusted
                 try:post(f'**{name}: price feed is down.** No {name} signals until it is back.')
                 except Exception:traceback.print_exc()
         save_state(sent)
@@ -110,7 +160,14 @@ def scorecard(sent,fails,log,now,send=post,refresh=once):
     except Exception:traceback.print_exc() # never let the scorecard stop the alerts
 
 def main():
-    a=argparse.ArgumentParser();a.add_argument('--once',action='store_true');a.add_argument('--test',action='store_true');a.add_argument('--hours',type=float,default=5.6);a=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('--once',action='store_true');a.add_argument('--test',action='store_true');a.add_argument('--test-preview',action='store_true');a.add_argument('--hours',type=float,default=5.6);a=a.parse_args()
+    if a.test_preview:
+        for name,(feed,sym,dec) in MARKETS.items():
+            found=[];B,_=scan(name,feed(sym),dec,hours(name,sym),found)
+            if found:
+                e=found[-1];say=lambda n:f'TEST {n} of 2, old preview. Do not trade.\n'+preview_msg(name,e,dec);png=draw(B[:e['i']+1],e,name,dec,tag=TAG[name])
+                mid=post(say(1),png,silent=True);time.sleep(3);print('posted');post(say(2),png,edit=mid,silent=True);time.sleep(3);print('edited');unpost(mid);print('deleted');return
+        print('No old preview in the candles.');return
     if a.test:
         for name,(feed,sym,dec) in MARKETS.items():
             B,ev=scan(name,feed(sym),dec,hours(name,sym));o=[e for e in ev if e['kind']=='order']
