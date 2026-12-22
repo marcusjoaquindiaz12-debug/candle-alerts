@@ -46,7 +46,7 @@ def follow_msg(name,e):
     text={'fill':(f'▶️ **{name} {s}: entry reached.** Leave the stop and target alone.'),
             'win':(f"✅ **{name} {s}: target hit, +{e.get('r',0):.1f}R.**"),'loss':(f'❌ **{name} {s}: stop hit, -1R.**'),
             'cancel':(f"⚠️ **{name}: CANCEL the {s} limit.** "+('Price reached the target first.' if e.get('why')=='ran' else 'Price took too long to come back.'))}[e['kind']]
-    return ('@everyone ' if e['kind']=='cancel' else '')+text+t
+    return '@everyone '+text+t
 
 def scan(name,rows,dec):
     B=engine.tag(rows);ev=[];engine.run(B,events=ev,rnd=dec)
@@ -94,7 +94,7 @@ def main():
             B,ev=scan(name,feed(sym),dec);o=[e for e in ev if e['kind']=='order']
             if o:
                 e=o[-1]
-                post(f"TEST, old setup from {ph(e['armT']+300_000,'%b %-d')}. Do not trade.\n"+order_msg(name,e,dec).replace('@everyone ',''),draw(B[:e['i']+1],e,name,dec))
+                post(f"@everyone TEST, old setup from {ph(e['armT']+300_000,'%b %-d')}. Do not trade.\n"+order_msg(name,e,dec).replace('@everyone ',''),draw(B[:e['i']+1],e,name,dec))
             else:post(f'TEST: {name} feed works, no setup in the last {len(B)} candles.')
         return
     sent,fails=load_state(),{};end=time.time()+a.hours*3600
