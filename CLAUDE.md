@@ -31,7 +31,7 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 | Market | Status | On top of the above |
 |---|---|---|
 | NAS100 | Live | With the 1H trend and the 20-day average, swing sweeps only, and today's range over 40% of the 14-day average. No midnight filter. Target is exactly 2R (1:2). |
-| US30 | Live, untested, delayed feed | Engine defaults: with the 1H trend, buys below and sells above the midnight open, target is the opposite level. |
+| US30 | Paused (`PAUSED` in `bot.py`) | Lost after spread on OANDA prices, 2023-26: 131 trades, 37% wins, -26.7R. Engine defaults: with the 1H trend, buys below and sells above the midnight open, target is the opposite level. |
 | GOLD | Paused (`PAUSED` in `bot.py`) | NAS100 rules with a 1R target. Paused because it lost on real gold prices. |
 
 **NAS100 daily buy.** A day is 18:00-17:00. If it closes in the bottom 20% of its range, buy the next open. The stop is 2 daily ATR(14) below. Sell at the next open after a close in the top 20%. Buys only.

@@ -6,4 +6,5 @@ def test_paused_market_is_never_fetched(monkeypatch,tmp_path):
     def feed(sym):asked.append(sym);raise RuntimeError('no candles in this test')
     monkeypatch.setattr(bot,'MARKETS',{n:(feed,)+m[1:] for n,m in bot.MARKETS.items()});fails={}
     bot.once({},fails)
-    assert bot.MARKETS['GOLD'][1] not in asked and bot.MARKETS['NAS100'][1] in asked and 'GOLD' not in fails
+    assert bot.PAUSED==('GOLD','US30') and bot.MARKETS['NAS100'][1] in asked
+    for n in bot.PAUSED:assert bot.MARKETS[n][1] not in asked and n not in fails

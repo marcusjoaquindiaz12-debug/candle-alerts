@@ -65,7 +65,7 @@ def test_stops_after_45_seconds(monkeypatch):
     def get(m):n.append(m);clock[0]+=30;return []
     bot.taps_step(book(rec(),rec(),rec(),rec()),get,NOW);assert len(n)==2
 def test_alerts_go_out_before_taps_are_read(monkeypatch,tmp_path):
-    monkeypatch.chdir(tmp_path);seq=[];rows=[(int(bot.time.time()*1000),1,1,1,1)]
+    monkeypatch.chdir(tmp_path);monkeypatch.setattr(bot,'PAUSED',('GOLD',));seq=[];rows=[(int(bot.time.time()*1000),1,1,1,1)]
     monkeypatch.setattr(bot,'MARKETS',{n:(lambda s:rows,)+m[1:] for n,m in bot.MARKETS.items()});monkeypatch.setattr(bot,'hours',lambda *a:None)
     monkeypatch.setattr(bot,'check',lambda name,*a,**k:(seq.append(name),[])[1]);monkeypatch.setattr(bot,'previews_step',lambda *a:None);monkeypatch.setattr(bot,'daily_all',lambda *a:True)
     monkeypatch.setattr(bot,'taps_step',lambda log:seq.append('taps'));monkeypatch.setattr(bot,'status_step',lambda *a:seq.append('status'));bot.once({},{},book());assert seq==['NAS100','US30','taps','status']

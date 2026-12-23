@@ -16,7 +16,7 @@ MARKETS={ # name: (feed, symbol, decimals)
  'NAS100':(feeds.hyperliquid,'xyz:XYZ100',1),
  'US30':(feeds.yahoo,'YM=F',0),
  'GOLD':(feeds.hyperliquid,'xyz:GOLD',2)}
-PAUSED=('GOLD',) # no alerts or previews: lost on real gold prices, 2011 to 2026. Remove the name to switch it back on
+PAUSED=('GOLD','US30') # no alerts or previews. Gold lost on real gold prices, 2011 to 2026. US30 lost with its own rules, 2023 to 2026. Remove a name to switch it back on
 STRICT=dict(mid=False,minR=1.0,cap=1.0)
 RULES={'NAS100':dict(STRICT,goal=2.0),'GOLD':STRICT} # 1H trend on, target exactly 2R on NAS100 and 1R on gold; these markets also use engine.day_gate, the rest use the defaults
 HOURLY={'NAS100':feeds.hyperliquid_1h,'GOLD':feeds.hyperliquid_1h}
