@@ -145,7 +145,7 @@ def sync_previews(name,B,found,dec,live,send=post,drop=unpost):
 
 def daily_msg(name,e,dec,now=None):
     p=lambda v:f'{v:,.{dec}f}'
-    if e['kind']=='order':return f"@everyone 🟢 **{name} DAILY BUY now, about {p(now or e['entry'])}** | Stop {p(e['stop'])} ({e['entry']-e['stop']:,.0f} points below) | No target, hold until the SELL alert"
+    if e['kind']=='order':return f"@everyone 🟢 **{name} {'BACKUP' if e.get('quiet') else 'DAILY'} BUY now, about {p(now or e['entry'])}** | Stop {p(e['stop'])} ({e['entry']-e['stop']:,.0f} points below) | No target, hold until the SELL alert"+(f'\n{daily.QUIET} days without a daily buy. This trade also keeps the account active.' if e.get('quiet') else '')
     if e['why']=='stop':return f"@everyone ❌ **{name} DAILY: stop hit, {e['r']:+.1f}R.**"
     return f"@everyone 🔔 **{name} DAILY: SELL now, close the buy.** {e['r']:+.1f}R at {p(e['price'])} ({ph(e['t']+300_000)} PH)"
 

@@ -1,11 +1,13 @@
 """Daily buy rule: buy the open after a weak close, leave at the open after a strong one. Buys only.
 
 A day is one session, 18:00 to 17:00 New York. Close in the bottom 20% of its range: buy the next open, stop 2 ATR(14) below.
-Close in the top 20%: sell at the next open. events() replays all sessions, so the same candles always give the same trades.
+Close in the top 20%: sell at the next open.
+Backup buy: QUIET days after the last buy, buy the next open whatever the close was, with the same stop and exit. events() replays all sessions, so the same candles always give the same trades.
 """
 from datetime import date,datetime,timedelta
 from engine import Z
 LOW,HIGH,ATRS,LEN,WARM=.2,.8,2.,14,20
+QUIET=14 # calendar days since the last buy
 MIN_BARS=100 # shorter sessions are holidays
 
 def closed(d):
@@ -36,17 +38,19 @@ def sessions(five,hourly=()):
     D={k:v for k,v in group(hourly).items() if k<first};D.update({k:v for k,v in F.items() if k>=first});last=max(D)
     return [D[k][:6] for k in sorted(D) if not closed(date.fromordinal(k)) and (k==last or D[k][6]>=(MIN_BARS if k>=first else MIN_BARS/12))]
 
-def events(D,done,rnd=1):
-    """D = sessions, done = whether the last one has finished. Returns order, win and loss events, oldest first."""
-    ev=[];pos=None;leave=False;atr=None;prev=None # prev = (strength, atr) of the finished session before
-    for i,(t,o,h,l,c,_) in enumerate(D):
+def events(D,done,rnd=1,quiet=QUIET):
+    """D = sessions, done = whether the last one has finished. Returns order, win and loss events, oldest first.
+
+    quiet=None leaves out the backup buys. An order with quiet=True is a backup buy."""
+    ev=[];pos=None;last=None;leave=False;atr=None;prev=None # prev = (strength, atr) of the finished session before
+    for i,(t,o,h,l,c,day) in enumerate(D):
         end=i<len(D)-1 or done
         def close(px,why):
             r=(px-pos['e'])/pos['q'];ev.append(dict(pos['x'],kind='win' if r>0 else 'loss',t=t,r=r,why=why,price=round(px,rnd)))
         fresh=False
         if leave:close(o,'strong');pos=None;leave=False
-        elif pos is None and i>WARM and prev[0]<LOW:
-            q=ATRS*prev[1];fresh=True;x=dict(kind='order',t=t,armT=t,d=1,entry=round(o,rnd),stop=round(o-q,rnd),target=None,i=i,strength=prev[0]);pos=dict(e=o,q=q,s=o-q,x=x);ev.append(x)
+        elif pos is None and i>WARM and (prev[0]<LOW or (quiet and last and day-last>=quiet)):
+            last=day;q=ATRS*prev[1];fresh=True;x=dict(kind='order',t=t,armT=t,d=1,entry=round(o,rnd),stop=round(o-q,rnd),target=None,i=i,strength=prev[0],quiet=prev[0]>=LOW);pos=dict(e=o,q=q,s=o-q,x=x);ev.append(x)
         if pos:
             if not fresh and o<=pos['s']:close(o,'stop');pos=None
             elif l<=pos['s']:close(pos['s'],'stop');pos=None

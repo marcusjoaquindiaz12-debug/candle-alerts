@@ -1,6 +1,7 @@
 """Draw one signal: candles, sweep, MSS, FVG, entry, stop and target."""
 import io,os
 from datetime import datetime
+from daily import QUIET
 from zoneinfo import ZoneInfo
 import matplotlib;matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -94,7 +95,7 @@ def draw_daily(D,e,name,dec,show=45):
     ax.add_patch(Rectangle((n-.5,st),end-n+.5,en-st,facecolor=DN,alpha=.18,edgecolor='none',zorder=1))
     w=D[n-1];ax.add_patch(Rectangle((n-1.5,w[3]),1,w[2]-w[3],facecolor=GOLD,alpha=.16,edgecolor=GOLD,lw=1.4,zorder=2))
     halo=dict(facecolor=BG,edgecolor='none',alpha=.8,pad=1.5)
-    ax.annotate(f"1  Weak close: bottom {max(1,round(e['strength']*100))}% of the day",(n-1,w[3]),xytext=(n-3,st),color=GOLD,fontsize=11,ha='right',va='center',zorder=6,bbox=halo,arrowprops=dict(arrowstyle='-',color=GOLD,lw=1.2,shrinkB=2))
+    ax.annotate(f'1  {QUIET} days without a buy' if e.get('quiet') else f"1  Weak close: bottom {max(1,round(e['strength']*100))}% of the day",(n-1,w[3]),xytext=(n-3,st),color=GOLD,fontsize=11,ha='right',va='center',zorder=6,bbox=halo,arrowprops=dict(arrowstyle='-',color=GOLD,lw=1.2,shrinkB=2))
     for y,c,t,o in ((en,INK,'2  BUY AT MARKET',1),(st,DN,f'STOP   -{en-st:,.{dec}f} pts   1R',-1)):
         ax.plot([n-.5,end],[y,y],color=c,lw=2,zorder=4);ax.annotate(t,((n+end)/2,y),xytext=(0,o*11),textcoords='offset points',color=c,fontsize=11,fontweight='bold',ha='center',va='center',zorder=6,bbox=halo)
     ax.yaxis.tick_right();ax.tick_params(colors=DIM,labelsize=9.5,length=0,pad=7);gap=h*.05
@@ -102,7 +103,7 @@ def draw_daily(D,e,name,dec,show=45):
     ax.yaxis.set_major_formatter(lambda v,_:'' if min(abs(v-en),abs(v-st))<gap else f'{v:,.0f}')
     tk=list(range(lo,last+1))[::6];ax.set_xticks(tk,[fmt(datetime.fromordinal(D[i][5]),'%b %-d') for i in tk]);ax.grid(color=GRID,lw=.7);ax.set_axisbelow(True)
     for s in ax.spines.values():s.set_visible(False)
-    ax.set_title(f'{name} DAILY   BUY',loc='left',color=UP,fontsize=15,fontweight='bold',pad=12)
+    ax.set_title(f"{name} {'BACKUP' if e.get('quiet') else 'DAILY'}   BUY",loc='left',color=UP,fontsize=15,fontweight='bold',pad=12)
     ax.set_title(ph(e['t']+300_000,'%a %b %-d, %-I:%M %p')+' PH time',loc='right',color=DIM,fontsize=11,pad=12)
     ax.text(.5,-.085,'No target. Hold until the SELL alert, usually 3 to 4 days.',transform=ax.transAxes,color=GOLD,fontsize=11.5,ha='center',va='top')
     o=io.BytesIO();f.savefig(o,format='png',facecolor=BG,bbox_inches='tight',pad_inches=.25);plt.close(f);return o.getvalue()

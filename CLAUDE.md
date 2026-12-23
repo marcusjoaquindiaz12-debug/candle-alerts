@@ -36,6 +36,8 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 
 **NAS100 daily buy.** A day is 18:00-17:00. If it closes in the bottom 20% of its range, buy the next open. The stop is 2 daily ATR(14) below. Sell at the next open after a close in the top 20%. Buys only.
 
+**Backup buy.** If the last daily buy was 14 or more calendar days ago (`daily.QUIET`), buy the next open whatever the close was, with the same stop and exit. The owner needs regular trades to keep the account active. It is part of the daily rule and its scorecard, and its alert says BACKUP BUY. Only daily buys reset the count, not sweeps.
+
 **Previews.** A setup that only misses its MSS close gets a silent message that is edited each candle and deleted when the setup confirms or dies. Previews never ping and never count in the scorecard.
 
 **Scorecard.** Posted after Friday 14:40, before spread.
@@ -103,6 +105,8 @@ Results after spread:
 |---|---|---|
 | NAS100 sweeps, 2R | 60 trades, 47% wins, +19.1R | 24 trades, 58% wins, +17.4R |
 | NAS100 daily buy | 234 trades, 71% wins, +25.7R | 125 trades, 70% wins, +13.4R |
+| Same, OANDA prices, no backup | 238 trades, 72% wins, +31.0R | 136 trades, 73% wins, +16.3R |
+| Same, OANDA prices, with backup (live) | 295 trades, 74% wins, +34.8R | 161 trades, 73% wins, +21.0R |
 
 - Gold sweeps, 2011-26 on real broker prices: 136 trades, 47% wins, -24.7R. Older good gold results used a gold token (PAXG) that did not follow real gold before mid-2025. Do not trust them.
 - The NAS100 sweep rules were picked from many combinations and 2023-26 has been looked at many times, so expect less than tested. Only new live trades are a clean test.
