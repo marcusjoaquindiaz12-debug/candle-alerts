@@ -1,13 +1,13 @@
-"""Daily buy rule: buy the open after a weak close, leave at the open after a strong one. Buys only.
+"""Daily buy rule: buy the open after a weak close, leave at the open after a close in the top half. Buys only.
 
 A day is one session, 18:00 to 17:00 New York. Close in the bottom 20% of its range: buy the next open, stop 2 ATR(14) below.
-Close in the top 20%: sell at the next open.
+Close in the top half: sell at the next open.
 Backup buy: QUIET days after the last buy, buy the next open whatever the close was, with the same stop and exit. events() replays all sessions, so the same candles always give the same trades.
 """
 from datetime import date,datetime,timedelta
 from engine import Z
-LOW,HIGH,ATRS,LEN,WARM=.2,.8,2.,14,20
-QUIET=14 # calendar days since the last buy
+LOW,HIGH,ATRS,LEN,WARM=.2,.5,2.,14,20
+QUIET=7 # calendar days since the last buy
 MIN_BARS=100 # shorter sessions are holidays
 
 def closed(d):

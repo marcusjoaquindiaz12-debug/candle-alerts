@@ -58,11 +58,16 @@ def test_evening_run_checks_once_and_stops(monkeypatch):
     monkeypatch.setattr(bot,'daily_all',lambda log:(calls.append(clock[0]),len(calls)==3)[1]);monkeypatch.setattr(bot,'once',lambda *a:1/0);monkeypatch.setattr(bot,'scorecard',lambda *a:None);monkeypatch.setattr(y,'argv',['bot.py'])
     bot.main();assert len(calls)==3 and calls[0]>=at(2026,12,22,18,5,5)
     calls[:]=[0]*5;clock[0]=at(2026,12,22,19,29);bot.main();assert clock[0]>=at(2026,12,22,19,30) # gives up, the next morning catches up
-def test_backup_buy_after_14_quiet_days():
-    D=calm(45,date(2026,12,28));k=list(D);D[k[-11]]=(100.,105.,95.,95.5);D[k[-10]]=(96.,106.,95.,105.) # weak close, buy on 15 Dec, strong close: sold on 16 Dec
-    assert k[-10]==date(2026,12,15);O=lambda D,q:[e for e in daily.events(daily.sessions(bot.engine.tag(bars(D))),True,quiet=q) if e['kind']=='order']
-    assert [e['quiet'] for e in O(D,14)]==[False] and len(O(D,None))==1
-    a,b=date(2026,12,29),date(2026,12,30);sent={};D[a]=(101.,101.,101.,None);got,_=go(D,at(2026,12,28,18,6),sent);assert len(got)==1 and 'BACKUP BUY now, about 101.0' in got[0] and '14 days without a daily buy' in got[0]
+def test_backup_buy_after_quiet_days():
+    D=calm(45,date(2026,12,28));k=list(D);D[k[-6]]=(100.,105.,95.,95.5);D[k[-5]]=(96.,106.,95.,105.) # weak close, buy on 22 Dec, strong close: sold on 23 Dec
+    assert k[-5]==date(2026,12,22);O=lambda D,q:[e for e in daily.events(daily.sessions(bot.engine.tag(bars(D))),True,quiet=q) if e['kind']=='order']
+    assert [e['quiet'] for e in O(D,7)]==[False] and len(O(D,None))==1
+    a,b=date(2026,12,29),date(2026,12,30);sent={};D[a]=(101.,101.,101.,None);got,_=go(D,at(2026,12,28,18,6),sent);assert len(got)==1 and 'BACKUP BUY now, about 101.0' in got[0] and '7 days without a daily buy' in got[0]
     D[a]=(101.,111.,100.,110.);D[b]=(112.,112.,112.,None);got,_=go(D,at(2026,12,29,18,6),sent);assert len(got)==1 and 'SELL now' in got[0]
     assert go(D,at(2026,12,29,18,7),sent)[0]==[] # and no new backup buy yet
+def test_sells_after_a_close_in_the_top_half():
+    def day(c):
+        D=calm();sent={};D[W]=(100.,105.,95.,95.5);D[X]=(96.,96.,96.,None);go(D,at(2026,12,22,18,6),sent)
+        D[X]=(96.,106.,95.,c);D[Y]=(c,c,c,None);return go(D,at(2026,12,23,18,6),sent)[0]
+    assert day(100.)==[] and 'SELL now' in day(101.)[0] # 45% and 55% of the day's range
 def test_no_backup_before_a_first_buy():assert not daily.events(daily.sessions(bot.engine.tag(bars(calm(40)))),True)

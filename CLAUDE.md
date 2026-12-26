@@ -34,9 +34,9 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 | US30 | Paused (`PAUSED` in `bot.py`) | Lost after spread on OANDA prices, 2023-26: 131 trades, 37% wins, -26.7R. Engine defaults: with the 1H trend, buys below and sells above the midnight open, target is the opposite level. |
 | GOLD | Paused (`PAUSED` in `bot.py`) | NAS100 rules with a 1R target. Paused because it lost on real gold prices. |
 
-**NAS100 daily buy.** A day is 18:00-17:00. If it closes in the bottom 20% of its range, buy the next open. The stop is 2 daily ATR(14) below. Sell at the next open after a close in the top 20%. Buys only.
+**NAS100 daily buy.** A day is 18:00-17:00. If it closes in the bottom 20% of its range, buy the next open. The stop is 2 daily ATR(14) below. Sell at the next open after a close in the top half of the range (`daily.HIGH`). Buys only.
 
-**Backup buy.** If the last daily buy was 14 or more calendar days ago (`daily.QUIET`), buy the next open whatever the close was, with the same stop and exit. The owner needs regular trades to keep the account active. It is part of the daily rule and its scorecard, and its alert says BACKUP BUY. Only daily buys reset the count, not sweeps.
+**Backup buy.** If the last daily buy was 7 or more calendar days ago (`daily.QUIET`), buy the next open whatever the close was, with the same stop and exit. The owner wants 1-2 trades a week, and regular trades keep the account active. It is part of the daily rule and its scorecard, and its alert says BACKUP BUY. Only daily buys reset the count, not sweeps.
 
 **Previews.** A setup that only misses its MSS close gets a silent message that is edited each candle and deleted when the setup confirms or dies. Previews never ping and never count in the scorecard.
 
@@ -91,7 +91,7 @@ python tests/match_daily.py research/n5.pkl research/signal-bot/more-algos-2026-
 python tests/replay_score.py research/n5.pkl
 ```
 
-- `match_daily.py` should say 359 tested trades, 359 from the bot code, 0 differences.
+- `match_daily.py` sets the original rule (no backup, sell after a top 20% close). It should say 359 tested trades, 359 from the bot code, 0 differences.
 - `replay_score.py` should show the same number of results and the same R for the engine and the scorecards, and end its first line with `True`.
 - NAS100 sweeps: `bot.scan('NAS100', rows, 1, hourly_rows)` on these candles should give 84 closed trades and +42.0R before spread. They are listed in `research/signal-bot/deep-test-2026-12-22/trades-NAS100.csv` (`t` = `armT`).
 
@@ -106,7 +106,8 @@ Results after spread:
 | NAS100 sweeps, 2R | 60 trades, 47% wins, +19.1R | 24 trades, 58% wins, +17.4R |
 | NAS100 daily buy | 234 trades, 71% wins, +25.7R | 125 trades, 70% wins, +13.4R |
 | Same, OANDA prices, no backup | 238 trades, 72% wins, +31.0R | 136 trades, 73% wins, +16.3R |
-| Same, OANDA prices, with backup (live) | 295 trades, 74% wins, +34.8R | 161 trades, 73% wins, +21.0R |
+| Same, OANDA prices, backup after 14 days | 295 trades, 74% wins, +34.8R | 161 trades, 73% wins, +21.0R |
+| Backup after 7 days, sell after a top-half close, OANDA (live) | 428 trades, 66% wins, +34.2R | 240 trades, 68% wins, +19.2R |
 
 - Gold sweeps, 2011-26 on real broker prices: 136 trades, 47% wins, -24.7R. Older good gold results used a gold token (PAXG) that did not follow real gold before mid-2025. Do not trust them.
 - The NAS100 sweep rules were picked from many combinations and 2023-26 has been looked at many times, so expect less than tested. Only new live trades are a clean test.

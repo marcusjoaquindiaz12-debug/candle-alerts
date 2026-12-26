@@ -1,10 +1,11 @@
 """Compare the daily rule with the trades of the original test, one by one: python tests/match_daily.py n5.pkl trades.csv
+The original test had no backup buys and sold after a close in the top 20%, so both are set here.
 n5.pkl = 5M candles, trades.csv = first session day, R after costs, % move, days held, stopped."""
 import os,sys
 sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd,engine,daily
 f=pd.read_pickle(sys.argv[1]);B=engine.tag([(int(t.timestamp()*1000),)+tuple(r) for t,r in zip(f.index,f[['open','high','low','close']].values.tolist())])
-D=daily.sessions(B);E=daily.events(D,True,6,quiet=None);T=pd.read_csv(sys.argv[2],parse_dates=['t'])
+daily.HIGH=.8;D=daily.sessions(B);E=daily.events(D,True,6,quiet=None);T=pd.read_csv(sys.argv[2],parse_dates=['t'])
 mine={pd.Timestamp.fromordinal(D[e['i']][5]).strftime('%Y-%m-%d'):[e,None] for e in E if e['kind']=='order'}
 for e in E:
     if e['kind']!='order':mine[pd.Timestamp.fromordinal(D[e['i']][5]).strftime('%Y-%m-%d')][1]=e
