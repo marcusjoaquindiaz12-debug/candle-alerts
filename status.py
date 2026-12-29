@@ -11,7 +11,7 @@ ENOUGH=30 # finished trades before a live result says anything
 SAID={'took':'took','skip':'skipped','miss':'missed',None:'no answer'}
 RECENT=14*86400_000
 
-def text(log,sent,paused,now):
+def text(log,sent,paused,now,practice=None):
     """Everything but the update time. sent = what was posted per alert, to tell a filled order from a waiting one."""
     every=sorted(log['alerts'].items(),key=lambda x:-x[1]['t']);A=[a for _,a in every]
     side=lambda a:f"{a['market']} {'BUY' if a['d']==1 else 'SELL'}";out=['📋 **BOT STATUS**','**Open**']
@@ -29,6 +29,8 @@ def text(log,sent,paused,now):
         mine=[a for a in done if a['market']==m];n=len(mine)
         out.append(f"{name} ({'paused' if m in paused else stage}): {tally(mine)}"+(f'. Too early to judge ({n} of {ENOUGH} trades)' if 0<n<ENOUGH else ''))
         if tested:out.append(f' Tested: {tested}')
+    mine=[a for a in (practice or {}).get('alerts',{}).values() if a['result'] in('win','loss')]
+    out.append(f"🧪 Practice sweeps (do not trade): {tally(mine)}"+(f'. Too early to judge ({len(mine)} of {ENOUGH} trades)' if 0<len(mine)<ENOUGH else ''))
     out.append('**Your choices**')
     for icon,main in MAIN.items():out.append(f"{icon} {SAID[main].capitalize()}: {tally([a for a in done if choice(a)[0]==main])}")
     out.append(f'No answer: {sum(choice(a)[0] is None for a in done)}')

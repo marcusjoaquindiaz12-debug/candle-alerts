@@ -40,6 +40,8 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 
 **Previews.** A setup that only misses its MSS close gets a silent message that is edited each candle and deleted when the setup confirms or dies. Previews never ping and never count in the scorecard.
 
+**Practice sweeps (NAS100).** Setups the live rules refuse, found with a looser gate (`PRACTICE` in `bot.py`): swing, Asia, London and previous day levels, any day range. Same trend, hours, stop and 2R target. Posted without a push, marked PRACTICE, scored only in `state/practice.json` and shown as one line in the status message. The owner does not trade them. Tested 2010-26 on OANDA prices, live setups included: 22 a year, 35% wins, slightly negative in every period, so do not move them to live on old candles. Review after 30 finished practice trades.
+
 **Scorecard.** Posted after Friday 14:40, before spread.
 
 **Taps.** The owner reacts to an alert: ✅ took it, ❌ skipped it, ⏰ missed it. After ❌ an optional reason: 📰 news, 📉 market looked wrong, 🤏 bad stop or target. No tap, or two different main taps, is no answer. A tap counts only if the bot saw it before the trade ended (`taps.lock`), so do not loosen that rule. Taps are read after each candle check, only for open alerts. Skip reasons are ideas to test on old candles, not proof.

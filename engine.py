@@ -16,18 +16,19 @@ def tag(rows):
         if h==17 or w==5 or (w==4 and h>=17) or (w==6 and h<18): continue
         out.append(tuple(r[:5])+(h,d.toordinal(),d.toordinal()+(1 if h>=18 else 0),r[0]//3600000))
     return out
-def day_gate(B,hourly,ma=20,adr=14,rng=.4):
+def day_gate(B,hourly,ma=20,adr=14,rng=.4,swings=True):
     """Allow an order only on a swing sweep, with the daily trend, once today has moved enough.
 
     B = tagged 5M bars, hourly = tagged 1H bars reaching back 20+ full sessions. Daily trend: last finished
     session's close against its 20-session average. Moved enough: today's range over 40% of the 14-session average.
+    swings=False also allows Asia, London and previous day levels, rng=0 any range (practice setups).
     """
     D={}
     for b in hourly:
         x=D.setdefault(b[7],[b[2],b[3],b[4],0]);x[0]=max(x[0],b[2]);x[1]=min(x[1],b[3]);x[2]=b[4];x[3]+=1
     full=[k for k in sorted(D) if D[k][3]>=9] # shorter sessions are holidays
     def gate(i,d,lvl):
-        if lvl[0]!='S':return False
+        if swings and lvl[0]!='S':return False
         day=B[i][7];p=[k for k in full if k<day][-max(ma,adr):]
         if len(p)<max(ma,adr):return False
         j=i

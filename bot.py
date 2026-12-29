@@ -19,12 +19,14 @@ MARKETS={ # name: (feed, symbol, decimals)
 PAUSED=('GOLD','US30') # no alerts or previews. Gold lost on real gold prices, 2011 to 2026. US30 lost with its own rules, 2023 to 2026. Remove a name to switch it back on
 STRICT=dict(mid=False,minR=1.0,cap=1.0)
 RULES={'NAS100':dict(STRICT,goal=2.0),'GOLD':STRICT} # 1H trend on, target exactly 2R on NAS100 and 1R on gold; these markets also use engine.day_gate, the rest use the defaults
+PRACTICE={'NAS100':dict(swings=False,rng=0)} # looser day_gate for practice setups: also Asia, London and previous day levels, any day range. Not good enough to trade in the tests
 HOURLY={'NAS100':feeds.hyperliquid_1h,'GOLD':feeds.hyperliquid_1h}
 NOTE={'US30':'Price feed is about 10 minutes behind, so check your chart first.'}
 TAG={'NAS100':'TESTED','GOLD':'TESTED','US30':'UNTESTED, DELAYED FEED'} # preview title
 STATE='state/sent.json'
 PREVIEWS='state/preview.json' # the preview messages now in Discord
 STATUS='state/status.json' # the status message and its text
+PRACTICED='state/practice.json' # practice setups: what was sent and their own results
 DAILY='state/daily.json' # daily buys already sent
 DAILY_ON=('NAS100',) # tested on NAS100 only
 EVENING=(18*60+2,19*60+30) # NY minutes, Sunday to Thursday: the new session has just opened
@@ -103,9 +105,9 @@ def follow_msg(name,e):
             'cancel':(f"⚠️ **{name}: CANCEL the {s} limit.** "+('Price moved on without filling it.' if e.get('why')=='ran' else 'Price took too long to come back.'))}[e['kind']]
     return '@everyone '+text+t
 
-def scan(name,rows,dec,hourly=None,previews=None):
+def scan(name,rows,dec,hourly=None,previews=None,loose={}):
     B=engine.tag(rows);ev=[];kw=dict(RULES.get(name,{}))
-    if name in RULES:kw['gate']=engine.day_gate(B,engine.tag(hourly))
+    if name in RULES:kw['gate']=engine.day_gate(B,engine.tag(hourly),**loose)
     engine.run(B,events=ev,rnd=dec,previews=previews,**kw)
     return B,ev
 
@@ -125,6 +127,39 @@ def check(name,rows,dec,sent,send=post,hourly=None,log=None,previews=None):
             score.record(log,k,name,es)
             if mid:log['alerts'][k]['mid']=mid
     return B
+
+def practice_msg(name,e,dec):
+    p=lambda v:f'{v:,.{dec}f}'
+    return f"🧪 **PRACTICE, do not trade.** {name} {'BUY' if e['d']==1 else 'SELL'} {p(e['entry'])} | Stop {p(e['stop'])} | Target {p(e['target'])}"
+
+def practice_follow(name,e):
+    s=f"{name} {'BUY' if e['d']==1 else 'SELL'}"
+    return f"🧪 **PRACTICE** {s}: "+{'fill':'entry reached.','win':f"✅ target hit, +{e.get('r',0):.1f}R.",'loss':'❌ stop hit, -1R.','cancel':'⚠️ cancelled, never filled.'}[e['kind']]+f" ({ph(e['t']+300_000)} PH)"
+
+def practice_step(name,rows,dec,hourly,sent,send=post):
+    """Setups the live rules refuse, posted without a push and scored on their own. sent = live alerts, which are never repeated here.
+
+    Extra, and after the alerts: any problem waits for the next candle."""
+    if name not in PRACTICE:return
+    book=load_state(PRACTICED);done=book.setdefault('sent',{});log=book.setdefault('log',{'alerts':{},'posted':None});quiet=dict(silent=True,tries=1,timeout=10)
+    try:
+        B,ev=scan(name,rows,dec,hourly,loose=PRACTICE[name]);by={}
+        for e in ev:by.setdefault((e['armT'],e['d']),[]).append(e)
+        for (t,d),es in by.items():
+            k=f'{name}|{t}|{d}'
+            if k in sent and k not in done:continue # a live alert
+            if k not in done:
+                if len(es)>1:continue # already filled or cancelled before we ever saw it
+                send(practice_msg(name,es[0],dec),draw(B,es[0],name,dec,practice=True),**quiet);done[k]=['order']
+            else:
+                for e in es:
+                    if e['kind'] not in done[k]:send(practice_follow(name,e),**quiet);done[k].append(e['kind'])
+            score.record(log,k,name,es)
+    except Exception as x:print('Practice not updated:',type(x).__name__,flush=True) # the log is public: no details
+    old=(time.time()-14*86400)*1000;book['sent']={k:v for k,v in done.items() if int(k.split('|')[1])>old}
+    os.makedirs('state',exist_ok=True)
+    with open(PRACTICED+'.tmp','w') as f:json.dump(book,f)
+    os.replace(PRACTICED+'.tmp',PRACTICED)
 
 def sync_previews(name,B,found,dec,live,send=post,drop=unpost):
     """Make Discord show exactly the previews open on the last bar: one silent message per market and side.
@@ -218,7 +253,7 @@ def status_step(log,sent,send=post,now=None):
     """Keep one silent status message up to date. Extra: any problem waits for the next candle."""
     now=now or int(time.time()*1000);old=load_state(STATUS)
     try:
-        body=status.text(log,sent,PAUSED,now)
+        body=status.text(log,sent,PAUSED,now,load_state(PRACTICED).get('log'))
         if body==old.get('body') and now-old.get('t',0)<3600_000:return # once an hour anyway, to notice if it was deleted
         put=lambda edit:send(f'{body}\nUpdated {ph(now)} PH',edit=edit,silent=True,tries=1,timeout=10)
         try:mid=put(old.get('id'))
@@ -228,6 +263,7 @@ def status_step(log,sent,send=post,now=None):
     except Exception as x:print('Status not updated:',type(x).__name__,flush=True) # the log is public: no details
 
 def once(sent,fails,log=None):
+    extra=[]
     for name,(feed,sym,dec) in MARKETS.items():
         if name in PAUSED:
             previews_step(name,[],[],dec);continue # clear a preview left from before the pause
@@ -236,7 +272,7 @@ def once(sent,fails,log=None):
             print(datetime.now(engine.Z).strftime('%H:%M:%S'),name,'bars',len(rows),'last close',rows[-1][4],f'{age/60:.1f} min ago',flush=True)
             if age>1200:raise RuntimeError(f'candles are {age/60:.0f} minutes old')
             found=[];hourly=hours(name,sym);B=check(name,rows,dec,sent,hourly=hourly,log=log,previews=found);fails[name]=0
-            save_state(sent);previews_step(name,B,found,dec)
+            save_state(sent);previews_step(name,B,found,dec);extra.append((name,rows,dec,hourly))
             if name in DAILY_ON:daily_all(log,(rows,hourly))
         except Exception as x:
             traceback.print_exc();fails[name]=fails.get(name,0)+1
@@ -245,6 +281,7 @@ def once(sent,fails,log=None):
                 try:post(f'**{name}: price feed is down.** No {name} signals until it is back.')
                 except Exception:traceback.print_exc()
         save_state(sent)
+    for x in extra:practice_step(*x,sent)
     if log is not None:taps_step(log);score.save(log);status_step(log,sent)
 
 def scorecard(sent,fails,log,now,send=post,refresh=once):
