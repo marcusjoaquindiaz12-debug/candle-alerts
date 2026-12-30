@@ -30,7 +30,7 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 
 | Market | Status | On top of the above |
 |---|---|---|
-| NAS100 | Live | With the 1H trend and the 20-day average, swing sweeps only, and today's range over 40% of the 14-day average. No midnight filter. Target is exactly 2R (1:2). |
+| NAS100 | Live, the owner picks (`PICK` in `bot.py`) | Every setup of the owner's model: any level, 06:00-17:00 instead of the hours above, with or against the trend, strong candle from 0.7 ATR, up to 60 bars from sweep to MSS, no setups on market holidays. Target is exactly 2R (1:2). The alert names the swept level and the 1H trend. About 4 alerts and 2.4 filled trades a week. Taking them all is about break-even at best, so the value is in his picks: taps matter here. |
 | US30 | Paused (`PAUSED` in `bot.py`) | Lost after spread on OANDA prices, 2023-26: 131 trades, 37% wins, -26.7R. Engine defaults: with the 1H trend, buys below and sells above the midnight open, target is the opposite level. |
 | GOLD | Paused (`PAUSED` in `bot.py`) | NAS100 rules with a 1R target. Paused because it lost on real gold prices. |
 
@@ -40,9 +40,9 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 
 **Previews.** A setup that only misses its MSS close gets a silent message that is edited each candle and deleted when the setup confirms or dies. Previews never ping and never count in the scorecard.
 
-**Practice sweeps (NAS100).** Setups the live rules refuse, found with a looser gate (`PRACTICE` in `bot.py`): swing, Asia, London and previous day levels, any day range. Same trend, hours, stop and 2R target. Posted without a push, marked PRACTICE, scored only in `state/practice.json` and shown as one line in the status message. The owner does not trade them. Tested 2010-26 on OANDA prices, live setups included: 22 a year, 35% wins, slightly negative in every period, so do not move them to live on old candles. Review after 30 finished practice trades.
+**Learning from picks.** `score.record` keeps the swept level and 1H trend of each sweep alert (`why`). After 30 finished sweep alerts he took, compare took with skipped before changing any rule.
 
-**Scorecard.** Posted after Friday 14:40, before spread.
+**Scorecard.** Posted after Friday 17:01, before spread.
 
 **Taps.** The owner reacts to an alert: ✅ took it, ❌ skipped it, ⏰ missed it. After ❌ an optional reason: 📰 news, 📉 market looked wrong, 🤏 bad stop or target. No tap, or two different main taps, is no answer. A tap counts only if the bot saw it before the trade ended (`taps.lock`), so do not loosen that rule. Taps are read after each candle check, only for open alerts. Skip reasons are ideas to test on old candles, not proof.
 
@@ -51,7 +51,7 @@ Times are New York unless marked. Alerts show Philippine time. R is the distance
 ## How it runs
 
 - One run loops for up to 5.6 hours, checking just after every 5-minute close. Its `next` job then starts the next run. At night and on weekends that job only waits.
-- Trading day: 01:45 to 14:40, Monday to Friday. A short check at 18:02, Sunday to Thursday, handles the daily buy.
+- Trading day: 01:45 to 17:01, Monday to Friday. A check at 18:02, Sunday to Thursday, handles the daily buy, and goes on only while a sweep alert is still open (`watching`). An order still open on Friday evening is followed up after the weekend.
 - The hourly schedule in the workflow is only a backup. Its runs queue behind the live one.
 - A run keeps the code it started with. Pushing to `main` does not change the live bot until a new run starts.
 - Cancelling the live run breaks the restart chain, so a new run must be started.
@@ -95,7 +95,7 @@ python tests/replay_score.py research/n5.pkl
 
 - `match_daily.py` sets the original rule (no backup, sell after a top 20% close). It should say 359 tested trades, 359 from the bot code, 0 differences.
 - `replay_score.py` should show the same number of results and the same R for the engine and the scorecards, and end its first line with `True`.
-- NAS100 sweeps: `bot.scan('NAS100', rows, 1, hourly_rows)` on these candles should give 84 closed trades and +42.0R before spread. They are listed in `research/signal-bot/deep-test-2026-12-22/trades-NAS100.csv` (`t` = `armT`).
+- NAS100 sweeps: `bot.scan('NAS100', rows, 1, hourly_rows)` on these candles should give 1401 closed trades and +78.0R before spread. Until 30 Dec 2026 NAS100 used stricter rules (`STRICT` with `goal=2.0` and `engine.day_gate`): 84 closed trades and +42.0R, listed in `research/signal-bot/deep-test-2026-12-22/trades-NAS100.csv` (`t` = `armT`).
 
 ## Research and results
 
@@ -105,7 +105,8 @@ Results after spread:
 
 | Rule | 2016-22 | 2023-26 |
 |---|---|---|
-| NAS100 sweeps, 2R | 60 trades, 47% wins, +19.1R | 24 trades, 58% wins, +17.4R |
+| NAS100 owner's setups, all taken, OANDA (live) | 897 trades, 33% wins, -56.3R | 503 trades, 35% wins, -2.8R |
+| NAS100 sweeps, strict rules, 2R (until 30 Dec 2026) | 60 trades, 47% wins, +19.1R | 24 trades, 58% wins, +17.4R |
 | NAS100 daily buy | 234 trades, 71% wins, +25.7R | 125 trades, 70% wins, +13.4R |
 | Same, OANDA prices, no backup | 238 trades, 72% wins, +31.0R | 136 trades, 73% wins, +16.3R |
 | Same, OANDA prices, backup after 14 days | 295 trades, 74% wins, +34.8R | 161 trades, 73% wins, +21.0R |

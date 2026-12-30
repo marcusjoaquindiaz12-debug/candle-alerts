@@ -16,19 +16,18 @@ def tag(rows):
         if h==17 or w==5 or (w==4 and h>=17) or (w==6 and h<18): continue
         out.append(tuple(r[:5])+(h,d.toordinal(),d.toordinal()+(1 if h>=18 else 0),r[0]//3600000))
     return out
-def day_gate(B,hourly,ma=20,adr=14,rng=.4,swings=True):
+def day_gate(B,hourly,ma=20,adr=14,rng=.4):
     """Allow an order only on a swing sweep, with the daily trend, once today has moved enough.
 
     B = tagged 5M bars, hourly = tagged 1H bars reaching back 20+ full sessions. Daily trend: last finished
     session's close against its 20-session average. Moved enough: today's range over 40% of the 14-session average.
-    swings=False also allows Asia, London and previous day levels, rng=0 any range (practice setups).
     """
     D={}
     for b in hourly:
         x=D.setdefault(b[7],[b[2],b[3],b[4],0]);x[0]=max(x[0],b[2]);x[1]=min(x[1],b[3]);x[2]=b[4];x[3]+=1
     full=[k for k in sorted(D) if D[k][3]>=9] # shorter sessions are holidays
     def gate(i,d,lvl):
-        if swings and lvl[0]!='S':return False
+        if lvl[0]!='S':return False
         day=B[i][7];p=[k for k in full if k<day][-max(ma,adr):]
         if len(p)<max(ma,adr):return False
         j=i
@@ -79,7 +78,7 @@ def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR
     hH,hL=[],[];cH=cL=swH=swL=None;trend=0;mo=None
     St={}
     def emit(kind,i,x,**k):
-        if events is not None:events.append(dict(kind=kind,i=i,t=B[i][0],arm=x.arm,armT=B[x.arm][0],d=x.d,entry=x.e,stop=x.s,target=x.t,rr=x.rr,pic=x.pic,**k))
+        if events is not None:events.append(dict(kind=kind,i=i,t=B[i][0],arm=x.arm,armT=B[x.arm][0],d=x.d,entry=x.e,stop=x.s,target=x.t,rr=x.rr,pic=x.pic,with1h=x.with1h,**k))
     def plan(i,x,sh,opp):
         """The order this setup gives at bar i as (entry, stop, target level, R) in side-signed prices, or None."""
         d=x.d;ss=x.ext-stopBuf*A[i];fr=max(sh,x.near);t1=None
@@ -140,7 +139,7 @@ def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR
         else:cH=max(cH,H[i]);cL=min(cL,L[i])
         if i and B[i][6]!=B[i-1][6]:mo=O[i]
         sw={1:scan(ssl,1,i),-1:scan(bsl,-1,i)}
-        inH={'all':True,'ny':8<=h<12,'lonny':2<=h<5 or 8<=h<12}[hours]
+        inH={'all':True,'day':6<=h<17,'ny':8<=h<12,'lonny':2<=h<5 or 8<=h<12}[hours]
         for d in (1,-1):
             x=St[d];busy=St[-d].st>=2;sl=L[i] if d==1 else -H[i];sh=H[i] if d==1 else -L[i];sc=d*C[i];opp=bsl if d==1 else ssl
             ok=(not bias or trend==d) and (not mid or mo is None or sc<d*mo) and d in allow
@@ -176,7 +175,7 @@ def run(B,exit='tp',big=False,hours='lonny',bias=True,mid=True,utcday=False,minR
                         if q:
                             o=fix(i,x,*q,x.mssb);x.e,x.s,x.t,x.rr,x.pic=(o[k] for k in ('entry','stop','target','rr','pic'))
                             x.t0=d*q[2] # the nearest opposite level, also when the target is set in R: reaching it cancels an unfilled order
-                            x.arm=i;x.st=2;x.risk=abs(x.e-x.s) or 1e-9;x.cur=x.s;x.be=False;x.got=0;x.left=1
+                            x.arm=i;x.st=2;x.with1h=trend==d;x.risk=abs(x.e-x.s) or 1e-9;x.cur=x.s;x.be=False;x.got=0;x.left=1
                             emit('order',i,x)
                             if log is not None:log.append((i,d,x.e,x.s,x.t))
                     elif previews is not None and x.mssb is None and x.mss is not None and x.mss>x.ext and x.near is not None and inH:

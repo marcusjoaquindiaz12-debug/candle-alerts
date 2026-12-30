@@ -11,8 +11,8 @@ def here(tmp_path,monkeypatch):monkeypatch.chdir(tmp_path)
 def new(posted='2026-12-18'):return {'alerts':{},'posted':posted}
 
 def test_last_close_changes_on_friday_afternoon():
-    assert score.last_close(at(2026,12,25,14,39))=='2026-12-18'
-    assert score.last_close(at(2026,12,25,14,40))=='2026-12-25'
+    assert score.last_close(at(2026,12,25,17,0))=='2026-12-18'
+    assert score.last_close(at(2026,12,25,17,1))=='2026-12-25'
     assert score.last_close(at(2026,12,28,3,0))=='2026-12-25'
 def test_first_run_only_marks_the_start():
     log=score.load();assert score.due(log,at(2026,12,22,5,0)) is None and log['posted']=='2026-12-18'
@@ -34,7 +34,7 @@ def test_quiet_week_and_length_limit():
     for i in range(80):score.record(log,str(i),'NAS100',[ev('order',T),ev('loss',T+i,r=-1)])
     assert len(score.weekly(log,'2026-12-25'))<2000
 def test_failed_post_is_retried_and_success_is_not_repeated():
-    log=new();got=[];boom=lambda t:(_ for _ in ()).throw(RuntimeError('x'));go=lambda s:bot.scorecard({},{},log,at(2026,12,25,14,41),send=s,refresh=lambda *a:None)
+    log=new();got=[];boom=lambda t:(_ for _ in ()).throw(RuntimeError('x'));go=lambda s:bot.scorecard({},{},log,at(2026,12,25,17,2),send=s,refresh=lambda *a:None)
     go(boom);assert log['posted']=='2026-12-18'
     go(got.append);go(got.append);assert len(got)==1 and json.load(open(score.LOG))['posted']=='2026-12-25'
 def test_broken_file_does_not_stop_the_bot():

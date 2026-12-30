@@ -15,7 +15,7 @@ def fmt(when,f):return when.strftime(f.replace('%-','%#') if os.name=='nt' else 
 def ph(ms,f='%-I:%M %p'):return fmt(datetime.fromtimestamp(ms/1000,PH),f)
 NAMES={'S':'swing','A':'Asia','L':'London','PD':"yesterday's"}
 
-def draw(B,e,name,dec,past=15,tag=None,practice=False):
+def draw(B,e,name,dec,past=15,tag=None):
     """B = tagged bars up to now, e = order event from the engine. Returns PNG bytes.
 
     With tag, e is a preview: same drawing with the plan dashed and the MSS price still needed, tag goes in the title."""
@@ -79,7 +79,7 @@ def draw(B,e,name,dec,past=15,tag=None,practice=False):
     ax.set_xticks(tk,[ph(B[i][0],'%-I %p') for i in tk])
     ax.grid(color=GRID,lw=.7);ax.set_axisbelow(True)
     for s in ax.spines.values():s.set_visible(False)
-    ax.set_title(f"{name} 5M   {side} PREVIEW   {tag}" if pre else f"{'PRACTICE, DO NOT TRADE   ' if practice else ''}{name} 5M   {side} LIMIT   {e['rr']:.1f}R",loc='left',color=GOLD if pre or practice else UP if d==1 else DN,fontsize=15,fontweight='bold',pad=12)
+    ax.set_title(f"{name} 5M   {side} PREVIEW   {tag}" if pre else f"{name} 5M   {side} LIMIT   {e['rr']:.1f}R",loc='left',color=GOLD if pre else UP if d==1 else DN,fontsize=15,fontweight='bold',pad=12)
     ax.set_title(ph(e['armT']+300000,'%a %b %-d, %-I:%M %p')+' PH time',loc='right',color=DIM,fontsize=11,pad=12)
     ax.text(.5,-.085,'NOT A SIGNAL YET. Do not place the order until it confirms.' if pre else f"Cancel if not filled by {ph(e['armT']+300000+WAIT)} PH",transform=ax.transAxes,color=GOLD,fontsize=11.5,ha='center',va='top')
     o=io.BytesIO();f.savefig(o,format='png',facecolor=BG,bbox_inches='tight',pad_inches=.25);plt.close(f);return o.getvalue()

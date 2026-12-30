@@ -4,11 +4,11 @@ sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from restart import wait,CAP
 from engine import Z
 def at(*a):return datetime(*a,tzinfo=Z)
-def test_no_wait_in_the_trading_day():assert wait(at(2026,12,22,10,36))==0 and wait(at(2026,12,22,14,39))==0
+def test_no_wait_in_the_trading_day():assert wait(at(2026,12,22,10,36))==0 and wait(at(2026,12,22,16,59))==0
 def test_waits_for_the_next_start():
     assert wait(at(2026,12,22,22,0))==3.75*3600 and wait(at(2026,12,23,0,45))==3600 # morning
-    assert wait(at(2026,12,22,15,2))==3*3600 and wait(at(2026,12,22,18,6))==CAP # evening check, then the long wait
-    assert wait(at(2026,12,25,14,40))==CAP and wait(at(2026,12,27,17,2))==3600 # Friday: next is Sunday evening
+    assert wait(at(2026,12,22,17,2))==3600 and wait(at(2026,12,22,18,6))==CAP # evening check, then the long wait
+    assert wait(at(2026,12,25,17,1))==CAP and wait(at(2026,12,27,17,2))==3600 # Friday: next is Sunday evening
 def test_any_start_reaches_every_start_on_time():
     starts={(1,45):(0,1,2,3,4),(18,2):(6,0,1,2,3)}
     for h in range(24*7*4):

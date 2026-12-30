@@ -4,7 +4,7 @@ from datetime import datetime,timedelta
 from chart import fmt,ph
 from engine import Z
 LOG='state/score.json'
-CLOSE=14*60+40 # Friday, NY minutes: the last order of the week has filled or expired
+CLOSE=17*60+1 # Friday, NY minutes: the week's last candle has closed
 END=('win','loss','cancel')
 
 def load():
@@ -21,6 +21,7 @@ def save(log):
 def record(log,key,name,events):
     """events = everything the engine knows about one alerted setup, oldest first. Safe to repeat."""
     a=log['alerts'].setdefault(key,dict(market=name,d=events[0]['d'],t=events[0]['armT'],entry=events[0]['entry'],stop=events[0]['stop'],target=events[0]['target'],result=None,r=0,end=None,week=None))
+    if 'pic' in events[0]:a.setdefault('why',dict(level=events[0]['pic']['level'][0],with1h=events[0].get('with1h'))) # to learn later which setups the owner picks
     e=events[-1]
     if a['result'] is None and e['kind'] in END:a.update(result=e['kind'],r=round(e.get('r',0),2),end=e['t'])
 
